@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reborn_remote_devtools">This build has no local DevTools window. Use Chrome remote debugging on a computer.</string>
+</resources>

@@ -1,0 +1,188 @@
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index 7c56c68..2884e90 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -4030,6 +4030,7 @@ generate_jni("chrome_jni_headers") {
+     # Files under a feature's public/ dir are included in chrome_java's source
+     # files, so include these files in chrome_jni_headers.
+     "java/src/org/chromium/chrome/browser/AppHooks.java",
++    "java/src/org/chromium/chrome/browser/AppMenuBridge.java",
+     "java/src/org/chromium/chrome/browser/ApplicationLifetime.java",
+     "java/src/org/chromium/chrome/browser/ChromeBackupAgentImpl.java",
+     "java/src/org/chromium/chrome/browser/ChromeBackupWatcher.java",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+index 0a53b0c..4c31278 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+@@ -256,7 +256,6 @@ import java.util.function.Consumer;
+ 
+ import org.chromium.base.ContextUtils;
+ import org.chromium.chrome.browser.ApplicationLifetime;
+-import org.chromium.chrome.browser.AppMenuBridge;
+ import org.chromium.chrome.browser.browsing_data.ClearBrowsingDataTabsFragment;
+ import org.chromium.chrome.browser.night_mode.WebContentsDarkModeController;
+ import org.chromium.chrome.browser.preferences.SharedPreferencesManager;
+@@ -871,7 +870,6 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
+ 
+             @Override
+             public void onUrlUpdated(Tab tab){
+-              FixDevToolsWindow.Execute(tab);
+               PersonalizeResults.Execute(tab);
+               mRootUiCoordinator.getStatusBarColorController().updateStatusBarColor();
+             }
+@@ -2419,25 +2417,17 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
+         @BrowserProfileType
+         int type = Profile.getBrowserProfileTypeFromProfile(getCurrentTabModel().getProfile());
+ 
+-        if (mMenuTitleCondensed != null && !mMenuTitleCondensed.equals("") && mMenuTitleCondensed.contains("Extension: ")) {
+-            String[] extensionInfo = mMenuTitleCondensed.split(": ");
+-            String extensionId = extensionInfo[1];
+-            String extensionUrl = "";
+-            if (extensionInfo.length > 2)
+-                extensionUrl = extensionInfo[2];
+-            Log.d("Kiwi", "Pressed extension menu: " + extensionId + " - url: " + extensionUrl);
++        if (mMenuTitleCondensed != null && mMenuTitleCondensed.startsWith("Extension: ")) {
++            String extensionId = mMenuTitleCondensed.substring("Extension: ".length());
+             Tab tab = getActivityTab();
+-            if (tab != null) {
+-                WebContents webContents = tab.getWebContents();
+-                LaunchMetrics.commitLaunchMetrics(webContents);
+-                AppMenuBridge.grantExtensionActiveTab(Profile.fromWebContents(webContents).getOriginalProfile(), webContents, extensionId);
+-                if (!extensionUrl.equals(""))
+-                  getCurrentTabCreator().launchUrl(extensionUrl, TabLaunchType.FROM_CHROME_UI);
+-                else
+-                  AppMenuBridge.callExtension(Profile.fromWebContents(webContents).getOriginalProfile(), webContents, extensionId);
+-                return true;
++            if (tab == null || tab.getWebContents() == null) return false;
++            WebContents webContents = tab.getWebContents();
++            LaunchMetrics.commitLaunchMetrics(webContents);
++            String popup = AppMenuBridge.runAction(webContents, extensionId);
++            if (!popup.isEmpty()) {
++                getCurrentTabCreator().launchUrl(popup, TabLaunchType.FROM_CHROME_UI);
+             }
+-            return false;
++            return true;
+         }
+ 
+         if (id == R.id.preferences_id) {
+@@ -2757,7 +2747,8 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
+         }
+ 
+         if (id == R.id.developer_tools_id) {
+-            AppMenuBridge.openDevTools(currentTab.getWebContents());
++            FixDevToolsWindow.open(this, currentTab.getWebContents(), getCurrentTabCreator());
++            return true;
+         }
+ 
+         if (id == R.id.disable_proxy_id) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/appmenu/AppMenuPropertiesDelegateImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/app/appmenu/AppMenuPropertiesDelegateImpl.java
+index 95a2482..2489806 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/appmenu/AppMenuPropertiesDelegateImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/appmenu/AppMenuPropertiesDelegateImpl.java
+@@ -100,13 +100,7 @@ import java.util.Map;
+ 
+ import java.util.Hashtable;
+ 
+-import android.graphics.Bitmap;
+-import android.graphics.drawable.BitmapDrawable;
+-import android.graphics.BitmapFactory;
+-import android.util.Base64;
+-import android.util.Base64InputStream;
+ import androidx.appcompat.view.menu.MenuBuilder;
+-import org.chromium.chrome.browser.AppMenuBridge;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.content_public.browser.WebContents;
+ 
+@@ -119,11 +113,6 @@ import org.chromium.components.content_settings.ContentSettingValues;
+ import org.chromium.chrome.browser.AppMenuBridge;
+ import org.chromium.base.Log;
+ 
+-import android.graphics.Color;
+-import android.text.SpannableString;
+-import android.text.style.RelativeSizeSpan;
+-import android.text.style.ForegroundColorSpan;
+-import org.chromium.components.browser_ui.site_settings.ContentSettingsResources;
+ 
+ /**
+  * Base implementation of {@link AppMenuPropertiesDelegate} that handles hiding and showing menu
+@@ -490,57 +479,17 @@ public class AppMenuPropertiesDelegateImpl implements AppMenuPropertiesDelegate
+     private void prepareExtensionMenu(
+             Menu menu, @Nullable Tab currentTab, AppMenuHandler handler, boolean isIncognito) {
+ 
+-        WebContents webContents = null;
+-        webContents = currentTab != null ? currentTab.getWebContents() : null;
+-
+-        boolean canShowExtensions = false;
+-        if (currentTab != null)
+-          canShowExtensions = true;
+-
+-        int numItems = menu.size();
+-
+-        if (canShowExtensions) {
+-          int itemIndex = numItems++;
+-          String extensions = "";
+-          if (isIncognito)
+-            extensions = AppMenuBridge.getRunningExtensions(Profile.fromWebContents(webContents).getPrimaryOTRProfile(true), webContents);
+-          else
+-            extensions = AppMenuBridge.getRunningExtensions(Profile.fromWebContents(webContents).getOriginalProfile(), webContents);
+-          if (!extensions.isEmpty()) {
+-            String[] extensionsArray = extensions.split("\u001f");
+-            for (String extension: extensionsArray) {
+-              String[] extensionsInfo = extension.split("\u001e");
+-              MenuItem newlyAdded = menu.add(999999, 999999 + itemIndex, Menu.NONE, extensionsInfo[0]);
+-              if (extensionsInfo.length > 1) {
+-                newlyAdded.setTitleCondensed("Extension: " + extensionsInfo[1]);
+-              }
+-
+-              if (extensionsInfo.length > 2 && !extensionsInfo[2].equals("")) {
+-                newlyAdded.setTitleCondensed("Extension: " + extensionsInfo[1] + ": " + extensionsInfo[2]);
+-              }
+-
+-              if (extensionsInfo.length > 3) {
+-                String cleanImage = extensionsInfo[3].replace("data:image/png;base64,", "").replace("data:image/jpeg;base64,","").replace("data:image/gif;base64,", "");
+-                byte[] decodedString = Base64.decode(cleanImage, Base64.DEFAULT);
+-                Bitmap decodedByte = BitmapFactory.decodeByteArray(decodedString, 0, decodedString.length);
+-
+-                newlyAdded.setIcon(new BitmapDrawable(mContext.getResources(), decodedByte));
+-
+-                boolean isIncognitoEnabled = false;
+-                if (extensionsInfo[4].equals("active"))
+-                  isIncognitoEnabled = true;
+-                if (!isIncognitoEnabled && isIncognito) {
+-                  SpannableString spanString = new SpannableString(newlyAdded.getTitle().toString());
+-                  spanString.setSpan(new ForegroundColorSpan(Color.GRAY), 0, spanString.length(), 0);
+-                  newlyAdded.setTitle(spanString);
+-                  newlyAdded.setTitleCondensed("Extension (inactive): " + extensionsInfo[1] + ": " + extensionsInfo[2]);
+-                  newlyAdded.setIcon(ContentSettingsResources.getBlockedSquareIcon(mContext.getResources(), newlyAdded.getIcon()));
+-                }
+-              }
+-              itemIndex++;
+-           }
+-         }
+-       }
++        if (currentTab == null) return;
++        String actions = AppMenuBridge.getRunningExtensions(currentTab.getWebContents());
++        if (actions.isEmpty()) return;
++        int index = menu.size();
++        for (String action : actions.split("\u001f")) {
++            int separator = action.indexOf('\u001e');
++            if (separator <= 0 || separator == action.length() - 1) continue;
++            MenuItem item = menu.add(999999, 999999 + index++, Menu.NONE,
++                    action.substring(0, separator));
++            item.setTitleCondensed("Extension: " + action.substring(separator + 1));
++        }
+     }
+ 
+     /**
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index ef07cd4..9c231f7 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -2830,6 +2830,7 @@ static_library("browser") {
+       "android/survey/survey_http_client.h",
+       "android/survey/survey_http_client_bridge.cc",
+       "android/survey/survey_http_client_bridge.h",
++      "android/kiwi_app_menu_bridge.cc",
+       "android/tab_android.cc",
+       "android/tab_android.h",
+       "android/tab_android_user_data.h",

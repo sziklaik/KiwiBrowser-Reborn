@@ -21,6 +21,7 @@ check() {
     grep -Fq 'kiwi_java_sources = [' chrome/android/chrome_java_sources.gni
     grep -Fq 'kiwi_java_resources = [' chrome/android/chrome_java_resources.gni
     grep -Fq 'chrome_public_apk_or_module_tmpl("chrome_public_apk")' chrome/android/BUILD.gn
+    python3 ci/check_inputs.py "$repo"
     python3 -c 'import ast; ast.parse(open("ci/gclient").read())'
     echo "Kiwi overlay targets Chromium $version ($chromium)"
 }
@@ -55,6 +56,7 @@ overlay() {
     git ls-files -z -- "${trees[@]}" | tar --null -T - -cf - | tar -xf - -C "$src"
     # Apply only the reviewed M105 Android GN changes, with full context.
     git -C "$src" apply "$repo/ci/android-extensions.patch"
+    git -C "$src" apply "$repo/ci/kiwi-android.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }
@@ -85,7 +87,8 @@ compile() {
     cd "$src"
     # Fresh checkout timestamps must not invalidate the entire compiler cache.
     export CCACHE_BASEDIR="$src"
-    export CCACHE_COMPILERCHECK="string:$(sha256sum third_party/llvm-build/Release+Asserts/bin/clang | cut -d' ' -f1)"
+    export CCACHE_COMPILERCHECK
+    CCACHE_COMPILERCHECK="string:$(sha256sum third_party/llvm-build/Release+Asserts/bin/clang | cut -d' ' -f1)"
     ccache --zero-stats
     trap 'ccache --show-stats; df -h "$work"' EXIT
     # Keep a time reserve for cache upload before GitHub stops the runner.

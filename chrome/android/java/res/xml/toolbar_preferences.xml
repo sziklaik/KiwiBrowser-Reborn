@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <org.chromium.components.browser_ui.settings.ChromeBaseCheckBoxPreference
+        android:key="enable_bottom_toolbar"
+        android:persistent="false"
+        android:title="@string/accessibility_preferences_enable_bottom_toolbar_title"
+        android:summary="@string/accessibility_preferences_enable_bottom_toolbar_summary" />
+
+    <org.chromium.components.browser_ui.settings.ChromeBaseCheckBoxPreference
+        android:key="enable_overscroll_button"
+        android:persistent="false"
+        android:dependency="enable_bottom_toolbar"
+        android:title="@string/accessibility_preferences_enable_overscroll_button_title"
+        android:summary="@string/accessibility_preferences_enable_overscroll_button_summary" />
+
+    <org.chromium.components.browser_ui.settings.ChromeBaseCheckBoxPreference
+        android:key="keep_address_bar_content"
+        android:persistent="false"
+        android:title="@string/accessibility_preferences_keep_address_bar_content_title"
+        android:summary="@string/accessibility_preferences_keep_address_bar_content_summary" />
+</PreferenceScreen>
