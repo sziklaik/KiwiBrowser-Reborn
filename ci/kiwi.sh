@@ -53,6 +53,8 @@ overlay() {
     # Copy only tracked source paths. Keep Chromium's root build files, DEPS
     # checkouts and all upstream files that the fork doesn't replace.
     git ls-files -z -- "${trees[@]}" | tar --null -T - -cf - | tar -xf - -C "$src"
+    # Apply only the reviewed M105 Android GN changes, with full context.
+    git -C "$src" apply "$repo/ci/android-extensions.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }
@@ -67,7 +69,12 @@ generate() {
     cp "$repo/ci/arm64.gn" "$out/args.gn"
     printf 'android_override_version_code = "%s"\nandroid_override_version_name = "%s-reborn.%s"\n' \
         "${GITHUB_RUN_NUMBER:?}" "$version" "$GITHUB_RUN_NUMBER" >> "$out/args.gn"
-    buildtools/linux64/gn gen "$out" --fail-on-unused-args
+    # Restrict generation to the public APK closure on GN versions with filtering.
+    local -a scope=()
+    if buildtools/linux64/gn help --root-pattern > /dev/null 2>&1; then
+        scope=(--root-pattern=//chrome/android:chrome_public_apk)
+    fi
+    buildtools/linux64/gn gen "$out" --fail-on-unused-args "${scope[@]}"
     /usr/bin/ninja -C "$out" -n chrome_public_apk > "$work/plan.log"
     tail -n 3 "$work/plan.log"
     df -h "$work"

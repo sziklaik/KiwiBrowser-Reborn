@@ -1,0 +1,116 @@
+diff --git a/BUILD.gn b/BUILD.gn
+index 4efccb3..cafe9cb 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -274,7 +274,8 @@ group("gn_all") {
+     deps += [ "//printing:printing_unittests" ]
+   }
+ 
+-  if (enable_extensions) {
++  # Kiwi does not ship Chromium's desktop-only extension test targets.
++  if (enable_extensions && !is_android) {
+     deps += [
+       "//extensions:extensions_browsertests",
+       "//extensions:extensions_unittests",
+diff --git a/apps/BUILD.gn b/apps/BUILD.gn
+index f93f4fb..04d076a 100644
+--- a/apps/BUILD.gn
++++ b/apps/BUILD.gn
+@@ -7,7 +7,7 @@ import("//build/config/features.gni")
+ import("//build/config/ui.gni")
+ import("//extensions/buildflags/buildflags.gni")
+ 
+-assert(!is_android && !is_ios)
++assert(!is_ios)
+ assert(enable_extensions,
+        "Cannot depend on extensions because enable_extensions=false.")
+ 
+diff --git a/components/guest_view/browser/BUILD.gn b/components/guest_view/browser/BUILD.gn
+index 5bc153a..ec5bdbe 100644
+--- a/components/guest_view/browser/BUILD.gn
++++ b/components/guest_view/browser/BUILD.gn
+@@ -2,11 +2,10 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
+-# Currently, GuestViews are only used by extensions, so we have this
+-# assert to prevent the accidental building of GuestViews on mobile
+-# platforms. If you're now using GuestViews on mobile, go ahead and
+-# remove this assert.
+-assert(!is_android && !is_ios)
++import("//extensions/buildflags/buildflags.gni")
++
++assert(!is_ios)
++assert(!is_android || enable_extensions)
+ 
+ static_library("browser") {
+   output_name = "guest_view_browser"
+diff --git a/components/guest_view/renderer/BUILD.gn b/components/guest_view/renderer/BUILD.gn
+index bd63370..a49b709 100644
+--- a/components/guest_view/renderer/BUILD.gn
++++ b/components/guest_view/renderer/BUILD.gn
+@@ -2,11 +2,10 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
+-# Currently, GuestViews are only used by extensions, so we have this
+-# assert to prevent the accidental building of GuestViews on mobile
+-# platforms. If you're now using GuestViews on mobile, go ahead and
+-# remove this assert.
+-assert(!is_android && !is_ios)
++import("//extensions/buildflags/buildflags.gni")
++
++assert(!is_ios)
++assert(!is_android || enable_extensions)
+ 
+ static_library("renderer") {
+   sources = [
+diff --git a/components/keep_alive_registry/BUILD.gn b/components/keep_alive_registry/BUILD.gn
+index 794b93f..6612620 100644
+--- a/components/keep_alive_registry/BUILD.gn
++++ b/components/keep_alive_registry/BUILD.gn
+@@ -2,7 +2,9 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
+-assert(!is_android)
++import("//extensions/buildflags/buildflags.gni")
++
++assert(!is_android || enable_extensions)
+ 
+ source_set("keep_alive_registry") {
+   sources = [
+diff --git a/components/web_modal/BUILD.gn b/components/web_modal/BUILD.gn
+index 9cdf39f..36bf27c 100644
+--- a/components/web_modal/BUILD.gn
++++ b/components/web_modal/BUILD.gn
+@@ -2,7 +2,10 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
+-assert(!is_android && !is_ios)
++import("//extensions/buildflags/buildflags.gni")
++
++assert(!is_ios)
++assert(!is_android || enable_extensions)
+ 
+ component("web_modal") {
+   sources = [
+diff --git a/services/device/public/cpp/hid/BUILD.gn b/services/device/public/cpp/hid/BUILD.gn
+index fe1a873..529631d 100644
+--- a/services/device/public/cpp/hid/BUILD.gn
++++ b/services/device/public/cpp/hid/BUILD.gn
+@@ -5,10 +5,12 @@
+ import("//build/config/chromeos/ui_mode.gni")
+ import("//build/config/features.gni")
+ 
++import("//extensions/buildflags/buildflags.gni")
++
+ source_set("hid") {
+   # HID is not implemented on Android and we want to be particularly careful
+   # about not bloating binary size by accidentially including it.
+-  assert(!is_android)
++  assert(!is_android || enable_extensions)
+ 
+   sources = [
+     "hid_blocklist.cc",
