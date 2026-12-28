@@ -1,65 +1,95 @@
-# Build APKs for Kiwi Browser Next
-name: 'Any branch: Build APK'
-
-# Controls when the action will run. Triggers the workflow on pull request events or manual trigger
+name: Kiwi Reborn ARM64
 on:
-  pull_request:
-    branches:
-      - kiwi
   workflow_dispatch:
+    inputs:
+      target:
+        description: Build an APK or stop after GN and the Ninja dry run
+        required: true
+        type: choice
+        options: [apk, prepare]
+        default: apk
+  push:
+    branches: [kiwi]
+    paths:
+      - .github/workflows/build_apk.yml
+      - ci/**
+      - CHROMIUM_VERSION
 
-concurrency: build_test_apk
+permissions:
+  contents: read
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
-  build:
-    # The type of runner that the job will run on
-    runs-on: ubuntu-latest
-
+  check:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
     steps:
-      - name: Get branch name
-        id: branch-name
-        uses: tj-actions/branch-names@v4.8
-    
-      - name: Building APK (if manually triggered)
-        if: github.event_name != 'pull_request'
-        run: curl --http1.0 --no-buffer -s 'http://longbuild.find.kiwi/build_apk.php?build_key=${{ secrets.BUILD_KEY }}&git_user=${{ github.repository_owner }}&git_repository=${{ github.event.repository.name }}&git_runid=${{ github.run_id }}&git_branch=${{ steps.branch-name.outputs.current_branch }}'
-
-      # Variables are from: https://docs.github.com/en/developers/webhooks-and-events/webhooks/webhook-events-and-payloads#pullrequestevent
-      # and https://docs.github.com/en/rest/reference/pulls
-      - name: Building APK (if pull request)
-        if: github.event_name == 'pull_request'
-        run: curl --http1.0 --no-buffer -s 'http://longbuild.find.kiwi/build_apk.php?build_key=${{ secrets.BUILD_KEY }}&git_user=${{ github.event.pull_request.head.repo.owner.login }}&git_repository=${{ github.event.pull_request.head.repo.name }}&git_runid=${{ github.run_id }}&git_branch=${{ github.event.pull_request.head.ref }}'
-
-      - name: Downloading APK
-        if: github.event_name != 'pull_request'
-        run: wget -q 'https://build.find.kiwi/apks/${{ github.run_id }}/out.apk'
-
-      - name: Creating release
-        if: github.event_name != 'pull_request'
-        id: create_release
-        uses: actions/create-release@v1.1.4
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          tag_name: ${{ github.run_id }}
-          release_name: Test build ${{ github.run_id }} initiated by ${{ github.actor }}
-          draft: true
-          prerelease: true
-          body: |
-            This is a test build initiated by ${{ github.actor }}.
+          persist-credentials: false
+      - name: Verify the Kiwi source and build configuration
+        run: |
+          bash -n ci/kiwi.sh
+          bash ci/kiwi.sh check
 
-      - name: Uploading test apk (arm64)
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  android:
+    if: github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: ubuntu-22.04
+    timeout-minutes: 355
+    concurrency: reborn-arm64
+    env:
+      CCACHE_MAXSIZE: 4G
+      CCACHE_COMPRESS: "true"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./out.apk
-          asset_name: ${{ github.repository_owner }}.${{ github.event.repository.name }}.${{ steps.branch-name.outputs.current_branch }}.${{ github.run_id }}-unofficial-arm64.apk
-          asset_content_type: application/vnd.android.package-archive
-
-      - name: Displaying download link
-        run: echo "Build can be downloaded at https://build.find.kiwi/apks/${{ github.run_id }}/out.apk"
-
+          persist-credentials: false
+      - name: Prepare the disposable GitHub runner
+        run: |
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
+          # The pinned DEPS supplies Android tools, not the runner's SDK.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          sudo apt-get -qq update
+          sudo apt-get install -y --no-install-recommends \
+            bison build-essential ccache curl file flex git gperf jq lib32stdc++6 \
+            lib32z1 libglib2.0-dev libncurses5 libnss3 libtinfo5 ninja-build \
+            openjdk-11-jdk-headless pkg-config python3-setuptools python3-six \
+            rsync unzip xz-utils zip zstd
+          df -h "$RUNNER_TEMP"
+      - name: Fetch pinned Chromium and Android dependencies
+        run: bash ci/kiwi.sh sync
+      - name: Apply Kiwi, generate ARM64 files and check the build graph
+        run: bash ci/kiwi.sh generate
+      - name: Restore compiler cache
+        if: inputs.target == 'apk'
+        id: objects
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: arm64-${{ hashFiles('CHROMIUM_VERSION', 'ci/arm64.gn') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            arm64-${{ hashFiles('CHROMIUM_VERSION', 'ci/arm64.gn') }}-
+      - name: Compile ChromePublic.apk from source
+        if: inputs.target == 'apk'
+        id: compile
+        run: bash ci/kiwi.sh compile
+      - name: Verify signature, package and ABI
+        if: inputs.target == 'apk'
+        run: bash ci/kiwi.sh verify
+      - name: Upload the checked test APK and SHA-256
+        if: inputs.target == 'apk'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: KiwiBrowser-Reborn-arm64-${{ github.run_number }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Save compiled objects even after a timeout or compilation error
+        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') && steps.objects.outputs.cache-primary-key != ''"
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ steps.objects.outputs.cache-primary-key }}

@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Run in a fresh checkout. The full Chromium tree lives outside the fork.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+repo=$PWD
+version=105.0.5195.24
+chromium=64038a114b86434efcce9c36697be10e333f911a
+depot=f16280dcfa3b87960a46ddd57f019f0f6a66c683
+trees=(base chrome components content extensions net remoting services third_party ui)
+work="${RUNNER_TEMP:?}/reborn"
+src=$work/src
+out=out/Reborn
+export PATH="$work/depot_tools:$PATH"
+export DEPOT_TOOLS_UPDATE=0
+export GIT_TERMINAL_PROMPT=0
+
+check() {
+    diff -u <(printf 'CHROMIUM_MAJOR=105\nCHROMIUM_MINOR=0\nCHROMIUM_BUILD=5195\nCHROMIUM_PATCH=24\n') CHROMIUM_VERSION
+    diff -u <(sed 's/^CHROMIUM_//' CHROMIUM_VERSION) chrome/VERSION
+    for tree in "${trees[@]}"; do test -d "$tree"; done
+    grep -Fq 'kiwi_java_sources = [' chrome/android/chrome_java_sources.gni
+    grep -Fq 'kiwi_java_resources = [' chrome/android/chrome_java_resources.gni
+    grep -Fq 'chrome_public_apk_or_module_tmpl("chrome_public_apk")' chrome/android/BUILD.gn
+    python3 -c 'import ast; ast.parse(open("ci/gclient").read())'
+    echo "Kiwi overlay targets Chromium $version ($chromium)"
+}
+
+sync() {
+    check
+    mkdir -p "$work"
+    cp ci/gclient "$work/.gclient"
+    cd "$work"
+    git init -q depot_tools
+    git -C depot_tools fetch -q --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$depot"
+    git -C depot_tools checkout -q --detach "$depot"
+    ./depot_tools/ensure_bootstrap
+    git init -q src
+    git -C src remote add origin https://chromium.googlesource.com/chromium/src.git
+    git -C src fetch --depth=1 origin "refs/tags/$version"
+    test "$(git -C src rev-parse 'FETCH_HEAD^{commit}')" = "$chromium"
+    git -C src checkout -q --detach "$chromium"
+    gclient sync --no-history --nohooks --jobs 4 --revision "src@$chromium"
+    test "$(git -C src rev-parse HEAD)" = "$chromium"
+    gclient runhooks
+    df -h "$work"
+}
+
+overlay() {
+    test "$(git -C "$src" rev-parse HEAD)" = "$chromium"
+    for path in BUILD.gn DEPS ui/events/gesture_detection/gesture_detector.cc; do
+        test -s "$src/$path" || { echo "Missing Chromium input: $path" >&2; exit 1; }
+    done
+    # Copy only tracked source paths. Keep Chromium's root build files, DEPS
+    # checkouts and all upstream files that the fork doesn't replace.
+    git ls-files -z -- "${trees[@]}" | tar --null -T - -cf - | tar -xf - -C "$src"
+    cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
+    cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
+}
+
+generate() {
+    overlay
+    cd "$src"
+    mkdir -p "$out"
+    cp "$repo/ci/arm64.gn" "$out/args.gn"
+    printf 'android_override_version_code = "%s"\nandroid_override_version_name = "%s-reborn.%s"\n' \
+        "${GITHUB_RUN_NUMBER:?}" "$version" "$GITHUB_RUN_NUMBER" >> "$out/args.gn"
+    buildtools/linux64/gn gen "$out" --fail-on-unused-args
+    /usr/bin/ninja -C "$out" -n chrome_public_apk > "$work/plan.log"
+    tail -n 3 "$work/plan.log"
+    df -h "$work"
+}
+
+compile() {
+    cd "$src"
+    # Fresh checkout timestamps must not invalidate the entire compiler cache.
+    export CCACHE_BASEDIR="$src"
+    export CCACHE_COMPILERCHECK="string:$(sha256sum third_party/llvm-build/Release+Asserts/bin/clang | cut -d' ' -f1)"
+    ccache --zero-stats
+    trap 'ccache --show-stats; df -h "$work"' EXIT
+    # Keep a time reserve for cache upload before GitHub stops the runner.
+    budget=$(( STARTED + 320 * 60 - $(date +%s) ))
+    if (( budget < 60 )); then echo '::error::No compile time left after sync'; exit 1; fi
+    timeout --signal=INT --kill-after=90s "$budget" /usr/bin/ninja -C "$out" -j4 chrome_public_apk || {
+        rc=$?
+        if (( rc == 124 )); then
+            echo '::error::Time budget reached. Re-run the workflow to reuse cached objects.'
+        fi
+        exit "$rc"
+    }
+}
+
+verify() {
+    cd "$src"
+    tools=third_party/android_sdk/public/build-tools/31.0.0
+    apk="$out/apks/ChromePublic.apk"
+    test -s "$apk"
+    "$tools/apksigner" verify --verbose "$apk"
+    "$tools/aapt" dump badging "$apk" > "$work/badging.txt"
+    grep -F "package: name='com.kiwibrowser.reborn'" "$work/badging.txt"
+    unzip -Z1 "$apk" > "$work/entries.txt"
+    grep -Eq '^lib/arm64-v8a/[^/]+\.so$' "$work/entries.txt"
+    mkdir -p "$repo/dist"
+    dest="KiwiBrowser-Reborn-arm64-$GITHUB_RUN_NUMBER.apk"
+    cp "$apk" "$repo/dist/$dest"
+    cd "$repo/dist"
+    sha256sum "$dest" | tee "$dest.sha256"
+}
+
+case "${1:-}" in
+    check) check ;;
+    sync) sync ;;
+    generate) generate ;;
+    compile) compile ;;
+    verify) verify ;;
+    *) echo "Usage: $0 check|sync|generate|compile|verify" >&2; exit 2 ;;
+esac

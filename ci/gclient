@@ -1,0 +1,23 @@
+# Only Chromium, Android and the Linux host tools. Keep Chromium's pinned
+# compiler, GN, SDK, NDK, JDK and Java dependencies from its own DEPS.
+solutions = [{
+    "name": "src",
+    "url": "https://chromium.googlesource.com/chromium/src.git",
+    "managed": False,
+    "custom_vars": {
+        "checkout_configuration": "small",
+        "checkout_nacl": False,
+        "checkout_js_coverage_modules": False,
+        "skip_wpr_archives_download": True,
+    },
+    # No Android profile-guided optimization or test datasets in this build.
+    "custom_hooks": [
+        {"name": "Fetch Android AFDO profile"},
+        {"name": "maps_perf_test_load_dataset"},
+        {"name": "zucchini_testdata"},
+        {"name": "vr_test_apks"},
+        {"name": "ar_test_apks"},
+        {"name": "mediapipe_integration_testdata"},
+    ],
+}]
+target_os = ["android"]
