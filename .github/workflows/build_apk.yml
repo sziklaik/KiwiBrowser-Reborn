@@ -39,7 +39,9 @@ jobs:
     needs: check
     runs-on: ubuntu-22.04
     timeout-minutes: 355
-    concurrency: reborn-arm64
+    concurrency:
+      group: ${{ inputs.target == 'apk' && 'reborn-arm64-apk' || 'reborn-arm64' }}
+      cancel-in-progress: ${{ inputs.target != 'apk' }}
     env:
       CCACHE_MAXSIZE: 4G
       CCACHE_COMPRESS: "true"
@@ -47,13 +49,30 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Prepare the disposable GitHub runner
+      - name: Check host tools and disk space
+        env:
+          REQUEST: ${{ inputs.target || 'prepare' }}
         run: |
           echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
           echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
-          # The pinned DEPS supplies Android tools, not the runner's SDK.
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
-          sudo apt-get -qq update
+          # A dry run uses the image's Ninja, Python and JDK. The Android SDK
+          # comes from DEPS. Only reclaim disk when necessary on this runner.
+          df -h "$RUNNER_TEMP"
+          if [[ "$REQUEST" == apk ]] || (( $(df -BG --output=avail "$RUNNER_TEMP" | tail -1 | tr -dc '0-9') < 45 )); then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          fi
+          if command -v ninja; then
+            echo "NINJA_BIN=$(command -v ninja)" >> "$GITHUB_ENV"
+            ninja --version
+          else
+            echo "NINJA_BIN=/usr/bin/ninja" >> "$GITHUB_ENV"
+            echo "NEED_NINJA=true" >> "$GITHUB_ENV"
+          fi
+      - name: Install missing native toolchain packages
+        if: inputs.target == 'apk' || env.NEED_NINJA == 'true'
+        timeout-minutes: 10
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update
           sudo apt-get install -y --no-install-recommends \
             bison build-essential ccache curl file flex git gperf jq lib32stdc++6 \
             lib32z1 libglib2.0-dev libncurses5 libnss3 libtinfo5 ninja-build \

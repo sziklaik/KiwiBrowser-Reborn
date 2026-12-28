@@ -77,7 +77,7 @@ generate() {
         scope=(--root-pattern=//chrome/android:chrome_public_apk)
     fi
     buildtools/linux64/gn gen "$out" --fail-on-unused-args "${scope[@]}"
-    /usr/bin/ninja -C "$out" -n chrome_public_apk > "$work/plan.log"
+    "${NINJA_BIN:-/usr/bin/ninja}" -C "$out" -n chrome_public_apk > "$work/plan.log"
     tail -n 3 "$work/plan.log"
     df -h "$work"
     return "$input_status"
@@ -94,7 +94,7 @@ compile() {
     # Keep a time reserve for cache upload before GitHub stops the runner.
     budget=$(( STARTED + 320 * 60 - $(date +%s) ))
     if (( budget < 60 )); then echo '::error::No compile time left after sync'; exit 1; fi
-    timeout --signal=INT --kill-after=90s "$budget" /usr/bin/ninja -C "$out" -j4 chrome_public_apk || {
+    timeout --signal=INT --kill-after=90s "$budget" "${NINJA_BIN:-/usr/bin/ninja}" -C "$out" -j4 chrome_public_apk || {
         rc=$?
         if (( rc == 124 )); then
             echo '::error::Time budget reached. Re-run the workflow to reuse cached objects.'
