@@ -1,8 +1,8 @@
 """Audit Kiwi's Android input lists after overlaying the Chromium checkout."""
 import os
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 
 def android_path(root, path):
@@ -20,7 +20,7 @@ def inputs(root):
             raise ValueError(f"Missing {name} list in {manifest}")
         # A local Android path and a //chrome/android/ path can denote
         # the same file. Each Kiwi input must be listed only once.
-        rest = data[:block.start()] + data[block.end():]
+        rest = data[: block.start()] + data[block.end() :]
         other_paths = re.findall(r'(?m)^\s*"([^"$]+)"\s*,?\s*$', rest)
         seen = {android_path(root, path) for path in other_paths}
         items = [line.strip() for line in block[1].splitlines() if line.strip()]

@@ -197,8 +197,32 @@ index ef07cd4..ee21048 100644
      sources += [
        "supervised_user/supervised_user_extensions_delegate_impl.cc",
        "supervised_user/supervised_user_extensions_delegate_impl.h",
+diff --git a/chrome/browser/apps/platform_apps/BUILD.gn b/chrome/browser/apps/platform_apps/BUILD.gn
+index 1638236..eaf3eda 100644
+--- a/chrome/browser/apps/platform_apps/BUILD.gn
++++ b/chrome/browser/apps/platform_apps/BUILD.gn
+@@ -54,7 +54,6 @@ source_set("platform_apps") {
+     "//chrome/app:command_ids",
+     "//chrome/browser:browser_process",
+     "//chrome/browser/extensions",
+-    "//chrome/browser/media/router/discovery",
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/sharing/proto:proto",
+     "//chrome/browser/web_applications",
+@@ -77,6 +76,11 @@ source_set("platform_apps") {
+     "//ui/gfx",
+   ]
+ 
++  # Android routes media through its own provider.
++  if (!is_android) {
++    deps += [ "//chrome/browser/media/router/discovery" ]
++  }
++
+   if (is_mac) {
+     deps += [ "//chrome/browser/apps/app_shim" ]
+   }
 diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
-index 5fd74f6..8a5975e 100644
+index 5fd74f6..6e12a92 100644
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
 @@ -614,8 +614,6 @@ static_library("extensions") {
@@ -210,6 +234,26 @@ index 5fd74f6..8a5975e 100644
      "install_gate.h",
      "install_observer.cc",
      "install_observer.h",
+@@ -790,7 +788,6 @@ static_library("extensions") {
+     "//chrome/browser/image_decoder",
+     "//chrome/browser/media/router",
+     "//chrome/browser/media/router:media_router_feature",
+-    "//chrome/browser/media/router/discovery",
+     "//chrome/browser/profiles",
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/resource_coordinator:intervention_policy_database_proto",
+@@ -958,6 +955,11 @@ static_library("extensions") {
+     "//url",
+   ]
+ 
++  # Android routes media through its own provider.
++  if (!is_android) {
++    deps += [ "//chrome/browser/media/router/discovery" ]
++  }
++
+   if (is_linux || is_mac || is_win) {
+     sources += [
+       "api/system_indicator/system_indicator_api.cc",
 diff --git a/chrome/browser/extensions/extension_commands_global_registry.cc b/chrome/browser/extensions/extension_commands_global_registry.cc
 index 17d736a..6fadfc1 100644
 --- a/chrome/browser/extensions/extension_commands_global_registry.cc
