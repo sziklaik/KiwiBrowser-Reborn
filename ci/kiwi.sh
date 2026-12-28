@@ -76,6 +76,8 @@ generate() {
     if buildtools/linux64/gn help --root-pattern > /dev/null 2>&1; then
         scope=(--root-pattern=//chrome/android:chrome_public_apk)
     fi
+    buildtools/linux64/gn --version
+    echo "GN scope: ${scope[*]:-full tree}"
     buildtools/linux64/gn gen "$out" --fail-on-unused-args "${scope[@]}"
     "${NINJA_BIN:-/usr/bin/ninja}" -C "$out" -n chrome_public_apk > "$work/plan.log"
     tail -n 3 "$work/plan.log"

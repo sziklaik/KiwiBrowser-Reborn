@@ -175,7 +175,7 @@ index 95a2482..2489806 100644
  
      /**
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index ef07cd4..9c231f7 100644
+index ef07cd4..ee21048 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -2830,6 +2830,7 @@ static_library("browser") {
@@ -186,3 +186,29 @@ index ef07cd4..9c231f7 100644
        "android/tab_android.cc",
        "android/tab_android.h",
        "android/tab_android_user_data.h",
+@@ -7547,8 +7548,8 @@ static_library("browser") {
+       "//chrome/common:supervised_user_commands_mojom",
+     ]
+   }
+-  if (enable_supervised_users && enable_extensions) {
+-    assert(is_chromeos)
++  # Parent permission dialogs for extensions use ChromeOS desktop Views.
++  if (enable_supervised_users && enable_extensions && is_chromeos) {
+     sources += [
+       "supervised_user/supervised_user_extensions_delegate_impl.cc",
+       "supervised_user/supervised_user_extensions_delegate_impl.h",
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 3f4929c..766fba0 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1886,8 +1886,8 @@ static_library("ui") {
+     ]
+   }
+ 
+-  if (enable_supervised_users && enable_extensions) {
+-    assert(is_chromeos)
++  # Parent permission dialogs for extensions use ChromeOS desktop Views.
++  if (enable_supervised_users && enable_extensions && is_chromeos) {
+     sources += [
+       "supervised_user/parent_permission_dialog.h",
+       "views/supervised_user/extension_install_blocked_by_parent_dialog_view.cc",
