@@ -114,3 +114,372 @@ index fe1a873..529631d 100644
  
    sources = [
      "hid_blocklist.cc",
+diff --git a/ui/webui/BUILD.gn b/ui/webui/BUILD.gn
+index c5e0370..873d5ae 100644
+--- a/ui/webui/BUILD.gn
++++ b/ui/webui/BUILD.gn
+@@ -32,7 +32,7 @@ static_library("webui") {
+     "//ui/webui/resources/js/metrics_reporter:mojo_bindings",
+   ]
+ 
+-  if (!is_android && !is_ios|| true) {
++  if (!is_android && !is_ios) {
+     public_deps += [
+       "//ui/webui/resources/cr_components/color_change_listener:mojom",
+       "//ui/webui/resources/cr_components/customize_themes:mojom",
+diff --git a/ui/webui/resources/BUILD.gn b/ui/webui/resources/BUILD.gn
+index 943c9d8..d7563ca 100644
+--- a/ui/webui/resources/BUILD.gn
++++ b/ui/webui/resources/BUILD.gn
+@@ -10,8 +10,6 @@ import("//tools/typescript/ts_library.gni")
+ import("//ui/webui/resources/include_polymer.gni")
+ import("//ui/webui/resources/tools/generate_grd.gni")
+ 
+-include_polymer = true
+-
+ generate_grd("build_grd") {
+   grd_prefix = "webui_generated"
+   out_grd = "$target_gen_dir/${grd_prefix}_resources.grd"
+@@ -37,7 +35,7 @@ generate_grd("build_grd") {
+     "$root_gen_dir/third_party/jstemplate/resources.grdp",
+   ]
+ 
+-  if (!is_chromeos_ash) {
++  if (!is_chromeos_ash && !is_android) {
+     # Roboto Font. Roboto-Regular and Roboto-Light is already available on
+     # Android, and Roboto-Medium is not used on Android. All 6 weights of
+     # Roboto are available on Chrome OS.
+@@ -49,28 +47,36 @@ generate_grd("build_grd") {
+     ]
+   }
+ 
+-  if (include_polymer || true) {
++  if (include_polymer) {
+     public_deps += [
+       "cr_components:build_grdp",
+-      "cr_components/app_management:build_grdp",
+-      "cr_components/customize_themes:build_grdp",
+-      "cr_components/help_bubble:build_grdp",
+-      "cr_components/most_visited:build_grdp",
+       "cr_elements:build_grdp",
+       "js/browser_command:build_grdp",
+       "//third_party/polymer/v3_0:build_grdp",
+     ]
+     grdp_files += [
+       "$root_gen_dir/third_party/polymer/v3_0/polymer_3_0_resources.grdp",
+-      "$root_gen_dir/ui/webui/resources/cr_components/app_management/resources.grdp",
+       "$root_gen_dir/ui/webui/resources/cr_components/cr_components_resources.grdp",
+-      "$root_gen_dir/ui/webui/resources/cr_components/customize_themes/resources.grdp",
+-      "$root_gen_dir/ui/webui/resources/cr_components/help_bubble/resources.grdp",
+-      "$root_gen_dir/ui/webui/resources/cr_components/most_visited/resources.grdp",
+       "$root_gen_dir/ui/webui/resources/cr_elements/cr_elements_resources.grdp",
+       "$root_gen_dir/ui/webui/resources/js/browser_command/resources.grdp",
+     ]
+ 
++    # Keep desktop WebUI modules out of the Android extension manager.
++    if (!is_android) {
++      public_deps += [
++        "cr_components/app_management:build_grdp",
++        "cr_components/customize_themes:build_grdp",
++        "cr_components/help_bubble:build_grdp",
++        "cr_components/most_visited:build_grdp",
++      ]
++      grdp_files += [
++        "$root_gen_dir/ui/webui/resources/cr_components/app_management/resources.grdp",
++        "$root_gen_dir/ui/webui/resources/cr_components/customize_themes/resources.grdp",
++        "$root_gen_dir/ui/webui/resources/cr_components/help_bubble/resources.grdp",
++        "$root_gen_dir/ui/webui/resources/cr_components/most_visited/resources.grdp",
++      ]
++    }
++
+     if (use_nss_certs) {
+       public_deps += [ "cr_components/certificate_manager:build_grdp" ]
+       grdp_files +=
+@@ -108,7 +114,7 @@ generate_grd("build_grd") {
+     ]
+   }
+ 
+-  if (!is_android && !is_ios || true) {
++  if (!is_android && !is_ios) {
+     public_deps += [
+       "cr_components/color_change_listener:build_grdp",
+       "//third_party/lottie:build_grdp",
+@@ -149,7 +155,7 @@ group("closure_compile") {
+     "js:closure_compile_modules",
+   ]
+ 
+-  if (include_polymer || true) {
++  if (include_polymer) {
+     deps += [ "cr_elements:closure_compile" ]
+ 
+     if (is_chromeos_ash) {
+@@ -158,14 +164,6 @@ group("closure_compile") {
+   }
+ }
+ 
+-group("modulize") {
+-  public_deps = [
+-    "js:modulize",
+-    "js/cr:modulize",
+-    "js/cr/ui:modulize",
+-  ]
+-}
+-
+ # TypeScript targets
+ 
+ preprocessed_folder = "$target_gen_dir/preprocessed"
+@@ -201,11 +199,12 @@ checked_in_dts_files = [
+   "js/web_ui_listener_behavior.m.d.ts",
+ ]
+ 
+-if (is_chromeos_ash || is_fuchsia || is_linux || is_mac || is_win) {
++if (is_chromeos_ash || is_fuchsia || is_linux || is_mac || is_win ||
++    (is_android && include_polymer)) {
+   checked_in_dts_files += [
+-    "js/cr/ui/context_menu_handler.d.ts",
+-    "js/cr/ui/menu_button.d.ts",
+-    "js/cr/ui/menu_item.d.ts",
++    "js/cr/ui/context_menu_handler.m.d.ts",
++    "js/cr/ui/menu_button.m.d.ts",
++    "js/cr/ui/menu_item.m.d.ts",
+   ]
+ }
+ 
+@@ -244,7 +243,7 @@ generate_definitions_js_files = [
+   "js/cr/ui.m.js",
+   "js/cr/ui/focus_outline_manager.m.js",
+   "js/cr/ui/focus_row.m.js",
+-  "js/cr/ui/keyboard_shortcut_list.js",
++  "js/cr/ui/keyboard_shortcut_list.m.js",
+   "js/cr/ui/store.js",
+   "js/event_tracker.m.js",
+   "js/load_time_data.m.js",
+@@ -254,12 +253,13 @@ generate_definitions_js_files = [
+   "js/util.m.js",
+ ]
+ 
+-if (is_chromeos_ash || is_fuchsia || is_linux || is_mac || is_win || is_android) {
+-#  generate_definitions_js_files += [
+-#    "js/cr/ui/menu.js",
+-#    "js/cr/ui/command.js",
+-#    "js/cr/ui/position_util.js",
+-#  ]
++if (is_chromeos_ash || is_fuchsia || is_linux || is_mac || is_win ||
++    (is_android && include_polymer)) {
++  generate_definitions_js_files += [
++    "js/cr/ui/menu.m.js",
++    "js/cr/ui/command.m.js",
++    "js/cr/ui/position_util.m.js",
++  ]
+ }
+ 
+ if (is_chromeos_ash) {
+@@ -317,7 +317,7 @@ if (include_polymer) {
+   }
+ }
+ 
+-if (!is_android) {
++if (!is_android || include_polymer) {
+   generate_definitions_js_files += [ "js/cr/ui/focus_without_ink.m.js" ]
+ }
+ 
+diff --git a/ui/webui/resources/cr_components/BUILD.gn b/ui/webui/resources/cr_components/BUILD.gn
+index 5f58506..6ac351f 100644
+--- a/ui/webui/resources/cr_components/BUILD.gn
++++ b/ui/webui/resources/cr_components/BUILD.gn
+@@ -9,7 +9,9 @@ import("//tools/polymer/html_to_wrapper.gni")
+ import("//ui/webui/resources/tools/generate_grd.gni")
+ import("//ui/webui/webui_features.gni")
+ 
+-assert(!is_android && !is_ios)
++import("//ui/webui/resources/include_polymer.gni")
++
++assert(include_polymer)
+ 
+ preprocess_folder =
+     "$root_gen_dir/ui/webui/resources/preprocessed/cr_components"
+diff --git a/ui/webui/resources/cr_elements/BUILD.gn b/ui/webui/resources/cr_elements/BUILD.gn
+index d7ee29b..cb8f7cb 100644
+--- a/ui/webui/resources/cr_elements/BUILD.gn
++++ b/ui/webui/resources/cr_elements/BUILD.gn
+@@ -13,7 +13,7 @@ import("//ui/webui/resources/tools/generate_grd.gni")
+ import("//ui/webui/resources/tools/js_modulizer.gni")
+ 
+ preprocess_folder = "$root_gen_dir/ui/webui/resources/preprocessed/cr_elements"
+-if (include_polymer || true) {
++if (include_polymer) {
+   preprocess_gen_manifest = "preprocessed_gen_manifest.json"
+ }
+ 
+@@ -22,7 +22,7 @@ if (is_chromeos_ash) {
+   preprocess_src_manifest = "preprocessed_src_manifest.json"
+ }
+ 
+-if (include_polymer || true) {
++if (include_polymer) {
+   generate_grd("build_grdp") {
+     grd_prefix = "cr_elements"
+     out_grd = "$target_gen_dir/${grd_prefix}_resources.grdp"
+@@ -46,7 +46,7 @@ group("preprocess") {
+     ":preprocess_src_ts",
+   ]
+ 
+-  if (include_polymer || true) {
++  if (include_polymer) {
+     public_deps += [ ":preprocess_generated" ]
+   }
+ 
+@@ -88,7 +88,7 @@ preprocess_if_expr("preprocess_src_ts") {
+     "cr_tree/cr_tree_item.ts",
+     "cr_tree/cr_tree.ts",
+   ]
+-  if (include_polymer || true) {
++  if (include_polymer) {
+     in_files += [
+       "cr_a11y_announcer/cr_a11y_announcer.ts",
+       "cr_action_menu/cr_action_menu.ts",
+@@ -183,7 +183,7 @@ if (is_chromeos_ash) {
+   }
+ }
+ 
+-if (include_polymer || true) {
++if (include_polymer) {
+   preprocess_if_expr("preprocess_generated") {
+     deps = [ ":custom_elements" ]
+     in_folder = target_gen_dir
+@@ -246,7 +246,7 @@ preprocess_if_expr("preprocess_generated_ts") {
+     "cr_tree/cr_tree.html.ts",
+     "cr_tree/cr_tree_item.html.ts",
+   ]
+-  if (include_polymer || true) {
++  if (include_polymer) {
+     deps += [
+       ":css_wrapper_files",
+       ":html_wrapper_files",
+@@ -283,7 +283,7 @@ preprocess_if_expr("preprocess_generated_ts") {
+   }
+ }
+ 
+-if (include_polymer || true) {
++if (include_polymer) {
+   group("closure_compile") {
+     deps = [
+       ":cr_elements_resources",
+@@ -342,7 +342,7 @@ if (include_polymer || true) {
+ }
+ 
+ # Targets for auto-generating Polymer 3 JS Modules.
+-if (include_polymer || true) {
++if (include_polymer) {
+   polymer_modulizer("action_link_css") {
+     js_file = "action_link_css.m.js"
+     html_file = "action_link_css.html"
+@@ -399,7 +399,7 @@ if (include_polymer || true) {
+   }
+ }
+ 
+-if (include_polymer || true) {
++if (include_polymer) {
+   group("custom_elements") {
+     public_deps = [
+       ":action_link_css_module",
+@@ -432,7 +432,7 @@ if (include_polymer || true) {
+   }
+ }
+ 
+-if (include_polymer || true) {
++if (include_polymer) {
+   js_type_check("cr_elements_module_resources") {
+     is_polymer3 = true
+     deps = [
+@@ -467,7 +467,7 @@ if (is_chromeos_ash) {
+       "//ui/webui/resources/js:assert.m",
+       "//ui/webui/resources/js:cr.m",
+       "//ui/webui/resources/js:util.m",
+-      "//ui/webui/resources/js/cr/ui:keyboard_shortcut_list",
++      "//ui/webui/resources/js/cr/ui:keyboard_shortcut_list.m",
+     ]
+   }
+ }
+@@ -481,7 +481,7 @@ html_to_wrapper("html_wrapper_files_native") {
+   template = "native"
+ }
+ 
+-if (include_polymer || true) {
++if (include_polymer) {
+   html_to_wrapper("html_wrapper_files") {
+     in_files = [
+       "cr_a11y_announcer/cr_a11y_announcer.html",
+diff --git a/ui/webui/resources/css/BUILD.gn b/ui/webui/resources/css/BUILD.gn
+index a8a3d16..1084226 100644
+--- a/ui/webui/resources/css/BUILD.gn
++++ b/ui/webui/resources/css/BUILD.gn
+@@ -5,7 +5,7 @@
+ import("//tools/grit/preprocess_if_expr.gni")
+ import("//ui/webui/resources/tools/generate_grd.gni")
+ 
+-include_polymer = !is_android && !is_ios
++import("//ui/webui/resources/include_polymer.gni")
+ 
+ preprocess_folder = "$root_gen_dir/ui/webui/resources/preprocessed/css"
+ preprocess_src_manifest = "preprocessed_src_manifest.json"
+diff --git a/ui/webui/resources/html/BUILD.gn b/ui/webui/resources/html/BUILD.gn
+index 8f77ffb..f843112 100644
+--- a/ui/webui/resources/html/BUILD.gn
++++ b/ui/webui/resources/html/BUILD.gn
+@@ -5,7 +5,7 @@
+ import("//build/config/chromeos/ui_mode.gni")
+ import("//ui/webui/resources/tools/generate_grd.gni")
+ 
+-include_polymer = !is_android && !is_ios
++import("//ui/webui/resources/include_polymer.gni")
+ 
+ generate_grd("build_grdp") {
+   grd_prefix = "webui_html"
+diff --git a/ui/webui/resources/include_polymer.gni b/ui/webui/resources/include_polymer.gni
+index 9367c66..0b13ea6 100644
+--- a/ui/webui/resources/include_polymer.gni
++++ b/ui/webui/resources/include_polymer.gni
+@@ -2,4 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
+-include_polymer = !is_android && !is_ios
++import("//extensions/buildflags/buildflags.gni")
++
++# Kiwi's extension manager uses Polymer on Android.
++include_polymer = !is_ios && (!is_android || enable_extensions)
+diff --git a/ui/webui/resources/js/BUILD.gn b/ui/webui/resources/js/BUILD.gn
+index a61f00a..e2efb91 100644
+--- a/ui/webui/resources/js/BUILD.gn
++++ b/ui/webui/resources/js/BUILD.gn
+@@ -13,7 +13,7 @@ preprocess_folder = "$root_gen_dir/ui/webui/resources/preprocessed/js"
+ preprocess_gen_manifest = "preprocessed_gen_manifest.json"
+ preprocess_src_manifest = "preprocessed_src_manifest.json"
+ 
+-include_polymer = !is_android && !is_ios
++import("//ui/webui/resources/include_polymer.gni")
+ 
+ generate_grd("build_grdp") {
+   grd_prefix = "webui_js"
+diff --git a/ui/webui/resources/js/cr/ui/BUILD.gn b/ui/webui/resources/js/cr/ui/BUILD.gn
+index 2122619..fd672ed 100644
+--- a/ui/webui/resources/js/cr/ui/BUILD.gn
++++ b/ui/webui/resources/js/cr/ui/BUILD.gn
+@@ -8,6 +8,7 @@ import("//tools/grit/preprocess_if_expr.gni")
+ import("//ui/webui/resources/tools/generate_grd.gni")
+ import("../../../tools/js_modulizer.gni")
+ import("../../cr.gni")
++import("//ui/webui/resources/include_polymer.gni")
+ 
+ preprocess_folder = "$root_gen_dir/ui/webui/resources/preprocessed/js/cr/ui"
+ preprocess_src_manifest = "preprocessed_src_manifest.json"
+@@ -86,7 +87,7 @@ preprocess_if_expr("preprocess_generated") {
+     "keyboard_shortcut_list.m.js",
+   ]
+ 
+-  if (!is_android) {
++  if (!is_android || include_polymer) {
+     in_files += [
+       "command.m.js",
+       "context_menu_handler.m.js",

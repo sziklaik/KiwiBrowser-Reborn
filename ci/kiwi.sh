@@ -73,13 +73,31 @@ generate() {
         "${GITHUB_RUN_NUMBER:?}" "$version" "$GITHUB_RUN_NUMBER" >> "$out/args.gn"
     # Restrict generation to the public APK closure on GN versions with filtering.
     local -a scope=()
-    if buildtools/linux64/gn help --root-pattern > /dev/null 2>&1; then
-        scope=(--root-pattern=//chrome/android:chrome_public_apk)
+    if buildtools/linux64/gn help dotfile | grep -w root_patterns >/dev/null; then
+        scope=(--root-target=//chrome/android:chrome_public_apk
+               --root-pattern=//chrome/android:chrome_public_apk)
     fi
     buildtools/linux64/gn --version
     echo "GN scope: ${scope[*]:-full tree}"
     buildtools/linux64/gn gen "$out" --fail-on-unused-args "${scope[@]}"
-    "${NINJA_BIN:-/usr/bin/ninja}" -C "$out" -n chrome_public_apk > "$work/plan.log"
+    local ninja=${NINJA_BIN:-/usr/bin/ninja}
+    if ! "$ninja" -C "$out" -n chrome_public_apk > "$work/plan.log"; then
+        # Ninja stops at the first missing input. Report other source paths
+        # in the same graph so a single repair can cover all of them.
+        "$ninja" -C "$out" -t inputs chrome_public_apk > "$work/inputs.txt"
+        (cd "$out" && python3 - "$work/inputs.txt" <<'PYTHON'
+from pathlib import Path
+import sys
+
+paths = Path(sys.argv[1]).read_text().splitlines()
+missing = [p for p in paths if p.startswith("../../") and not Path(p).exists()]
+print(f"Missing files under the Chromium source root: {len(missing)}")
+for path in sorted(missing)[:200]:
+    print(path)
+PYTHON
+        )
+        return 1
+    fi
     tail -n 3 "$work/plan.log"
     df -h "$work"
     return "$input_status"
