@@ -2,6 +2,12 @@ target_os = "android"
 target_cpu = "arm64"
 chrome_public_manifest_package = "com.kiwibrowser.reborn"
 is_debug = false
+# Keep the size-oriented native build and R8 shrinking for chrome_public_apk.
+optimize_for_size = true
+is_java_debug = false
+enable_proguard_obfuscation = true
+debuggable_apks = false
+enable_java_asserts = false
 is_official_build = false
 is_component_build = false
 is_chrome_branded = false

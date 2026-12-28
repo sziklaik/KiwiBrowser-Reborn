@@ -114,8 +114,12 @@ compile() {
     # Keep a time reserve for cache upload before GitHub stops the runner.
     budget=$(( STARTED + 320 * 60 - $(date +%s) ))
     if (( budget < 60 )); then echo '::error::No compile time left after sync'; exit 1; fi
-    timeout --signal=INT --kill-after=90s "$budget" "${NINJA_BIN:-/usr/bin/ninja}" -C "$out" -j4 chrome_public_apk || {
+    # Keep errors from independent actions together for the next incremental run.
+    timeout --signal=INT --kill-after=90s "$budget" "${NINJA_BIN:-/usr/bin/ninja}" \
+        -C "$out" -j4 -k 6 chrome_public_apk 2>&1 | tee "$work/build.log" || {
         rc=$?
+        grep -E 'FAILED:|: (fatal )?error:|^Error|^Exception|^ninja:|^Traceback|^Caused by:' \
+            "$work/build.log" | cut -c1-350 | tail -n 120 || true
         if (( rc == 124 )); then
             echo '::error::Time budget reached. Re-run the workflow to reuse cached objects.'
         fi
@@ -125,17 +129,9 @@ compile() {
 
 verify() {
     cd "$src"
-    tools=third_party/android_sdk/public/build-tools/31.0.0
-    apk="$out/apks/ChromePublic.apk"
-    test -s "$apk"
-    "$tools/apksigner" verify --verbose "$apk"
-    "$tools/aapt" dump badging "$apk" > "$work/badging.txt"
-    grep -F "package: name='com.kiwibrowser.reborn'" "$work/badging.txt"
-    unzip -Z1 "$apk" > "$work/entries.txt"
-    grep -Eq '^lib/arm64-v8a/[^/]+\.so$' "$work/entries.txt"
     mkdir -p "$repo/dist"
     dest="KiwiBrowser-Reborn-arm64-$GITHUB_RUN_NUMBER.apk"
-    cp "$apk" "$repo/dist/$dest"
+    bash "$repo/ci/sign-apk.sh" sign "$src/$out/apks/ChromePublic.apk" "$repo/dist/$dest"
     cd "$repo/dist"
     sha256sum "$dest" | tee "$dest.sha256"
 }

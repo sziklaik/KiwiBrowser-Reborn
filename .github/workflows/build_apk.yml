@@ -20,28 +20,33 @@ permissions:
 
 jobs:
   check:
+    outputs:
+      target: ${{ steps.request.outputs.target }}
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Select the requested build
+        id: request
+        env:
+          REQUEST: ${{ inputs.target || (startsWith(github.event.head_commit.message, '[apk] ') && 'apk') || (startsWith(github.event.head_commit.message, '[prepare] ') && 'prepare') || 'check' }}
+        run: echo "target=$REQUEST" >> "$GITHUB_OUTPUT"
       - name: Verify the Kiwi source and build configuration
         run: |
           bash -n ci/kiwi.sh
+          bash -n ci/sign-apk.sh
           bash ci/kiwi.sh check
 
   android:
-    # Explicitly marked CI changes can run preparation without a manual dispatch.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[prepare] '))
     needs: check
+    if: needs.check.outputs.target == 'prepare' || needs.check.outputs.target == 'apk'
     runs-on: ubuntu-22.04
     timeout-minutes: 355
     concurrency:
-      group: ${{ inputs.target == 'apk' && 'reborn-arm64-apk' || 'reborn-arm64' }}
-      cancel-in-progress: ${{ inputs.target != 'apk' }}
+      group: ${{ needs.check.outputs.target == 'apk' && 'reborn-arm64-apk' || 'reborn-arm64' }}
+      cancel-in-progress: ${{ needs.check.outputs.target != 'apk' }}
     env:
       CCACHE_MAXSIZE: 4G
       CCACHE_COMPRESS: "true"
@@ -51,7 +56,7 @@ jobs:
           persist-credentials: false
       - name: Check host tools and disk space
         env:
-          REQUEST: ${{ inputs.target || 'prepare' }}
+          REQUEST: ${{ needs.check.outputs.target }}
         run: |
           echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
           echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
@@ -69,7 +74,7 @@ jobs:
             echo "NEED_NINJA=true" >> "$GITHUB_ENV"
           fi
       - name: Install missing native toolchain packages
-        if: inputs.target == 'apk' || env.NEED_NINJA == 'true'
+        if: needs.check.outputs.target == 'apk' || env.NEED_NINJA == 'true'
         timeout-minutes: 10
         run: |
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update
@@ -90,8 +95,11 @@ jobs:
             echo "Chromium revision: $(git -C "$RUNNER_TEMP/reborn/src" rev-parse HEAD)"
             echo "GN generated the build files, and Ninja validated chrome_public_apk."
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify AOSP testkey and Android signing tools
+        if: needs.check.outputs.target == 'apk'
+        run: bash ci/sign-apk.sh setup
       - name: Restore compiler cache
-        if: github.event_name == 'workflow_dispatch' && inputs.target == 'apk'
+        if: needs.check.outputs.target == 'apk'
         id: objects
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -100,14 +108,14 @@ jobs:
           restore-keys: |
             arm64-${{ hashFiles('CHROMIUM_VERSION', 'ci/arm64.gn') }}-
       - name: Compile ChromePublic.apk from source
-        if: github.event_name == 'workflow_dispatch' && inputs.target == 'apk'
+        if: needs.check.outputs.target == 'apk'
         id: compile
         run: bash ci/kiwi.sh compile
-      - name: Verify signature, package and ABI
-        if: github.event_name == 'workflow_dispatch' && inputs.target == 'apk'
+      - name: Sign with AOSP testkey and verify v1, v2, v3, package and ABI
+        if: needs.check.outputs.target == 'apk'
         run: bash ci/kiwi.sh verify
       - name: Upload the checked test APK and SHA-256
-        if: github.event_name == 'workflow_dispatch' && inputs.target == 'apk'
+        if: needs.check.outputs.target == 'apk'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: KiwiBrowser-Reborn-arm64-${{ github.run_number }}
