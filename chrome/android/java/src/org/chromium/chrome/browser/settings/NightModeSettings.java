@@ -18,7 +18,9 @@ public final class NightModeSettings extends PreferenceFragmentCompat {
   @Override
   public void onDestroy() {
     RadioButtonGroupNightModePreference picker = findPreference("nightmode_radio_group");
-    if (picker != null) picker.setActivity(null);
+    if (picker != null) {
+      picker.setActivity(null);
+    }
     super.onDestroy();
   }
 }

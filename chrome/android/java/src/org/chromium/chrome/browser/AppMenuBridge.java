@@ -13,7 +13,9 @@ public final class AppMenuBridge {
   }
 
   public static String runAction(WebContents tab, String extensionId) {
-    if (tab == null || tab.isDestroyed()) return "";
+    if (tab == null || tab.isDestroyed()) {
+      return "";
+    }
     return AppMenuBridgeJni.get().runAction(tab, extensionId);
   }
 
@@ -22,7 +24,9 @@ public final class AppMenuBridge {
   }
 
   public static void disableProxy(Profile profile) {
-    if (profile != null) AppMenuBridgeJni.get().clearUserProxy(profile);
+    if (profile != null) {
+      AppMenuBridgeJni.get().clearUserProxy(profile);
+    }
   }
 
   @NativeMethods

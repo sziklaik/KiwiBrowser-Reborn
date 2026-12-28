@@ -11,8 +11,11 @@ import org.chromium.ui.widget.Toast;
 public final class FixDevToolsWindow {
   private FixDevToolsWindow() {}
 
+  /** Opens the local frontend when available or explains how to debug remotely. */
   public static void open(Context context, WebContents tab, TabCreator creator) {
-    if (tab == null || tab.isDestroyed()) return;
+    if (tab == null || tab.isDestroyed()) {
+      return;
+    }
     String frontend = AppMenuBridgeJni.get().localFrontend(tab);
     if (!frontend.isEmpty()) {
       creator.launchUrl(frontend, TabLaunchType.FROM_CHROME_UI);

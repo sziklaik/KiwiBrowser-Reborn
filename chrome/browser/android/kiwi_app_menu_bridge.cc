@@ -32,15 +32,14 @@ using base::android::JavaParamRef;
 using base::android::ScopedJavaLocalRef;
 using content::WebContents;
 
-namespace {
-Profile *TabProfile(WebContents *tab) {
+static Profile *TabProfile(WebContents *tab) {
   if (!tab || tab->IsBeingDestroyed())
     return nullptr;
   return Profile::FromBrowserContext(tab->GetBrowserContext());
 }
 
-extensions::ExtensionAction *GetAction(Profile *profile,
-                                       const extensions::Extension &extension) {
+static extensions::ExtensionAction *
+GetAction(Profile *profile, const extensions::Extension &extension) {
   if (extensions::Manifest::IsComponentLocation(extension.location()) ||
       (profile->IsOffTheRecord() &&
        !extensions::util::IsIncognitoEnabled(extension.id(), profile))) {
@@ -50,14 +49,13 @@ extensions::ExtensionAction *GetAction(Profile *profile,
   return actions ? actions->GetExtensionAction(extension) : nullptr;
 }
 
-bool HasUserProxy(Profile *profile) {
+static bool HasUserProxy(Profile *profile) {
   if (!profile)
     return false;
   const auto *pref =
       profile->GetPrefs()->FindPreference(proxy_config::prefs::kProxy);
   return pref && pref->IsUserControlled();
 }
-} // namespace
 
 // Called by Kiwi's extension registrar as well as by the Android menu.
 std::string AppMenuBridge_GetRunningExtensionsInternal(Profile *profile,
@@ -92,8 +90,7 @@ JNI_AppMenuBridge_ListActions(JNIEnv *env, const JavaParamRef<jobject> &jtab) {
 }
 
 static ScopedJavaLocalRef<jstring>
-JNI_AppMenuBridge_RunAction(JNIEnv *env,
-                            const JavaParamRef<jobject> &jtab,
+JNI_AppMenuBridge_RunAction(JNIEnv *env, const JavaParamRef<jobject> &jtab,
                             const JavaParamRef<jstring> &jid) {
   WebContents *tab = WebContents::FromJavaWebContents(jtab);
   auto *profile = TabProfile(tab);
@@ -103,9 +100,9 @@ JNI_AppMenuBridge_RunAction(JNIEnv *env,
   const auto *extension =
       registry ? registry->enabled_extensions().GetByID(id) : nullptr;
   auto *action = extension ? GetAction(profile, *extension) : nullptr;
-  auto *runner =
-      action ? extensions::ExtensionActionRunner::GetForWebContents(tab)
-             : nullptr;
+  if (!action)
+    return ConvertUTF8ToJavaString(env, "");
+  auto *runner = extensions::ExtensionActionRunner::GetForWebContents(tab);
   if (runner) {
     const int tab_id = extensions::ExtensionTabUtil::GetTabId(tab);
     // Resolve the URL before dispatch, which may change the tab or extension.
