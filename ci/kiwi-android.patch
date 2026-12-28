@@ -197,6 +197,88 @@ index ef07cd4..ee21048 100644
      sources += [
        "supervised_user/supervised_user_extensions_delegate_impl.cc",
        "supervised_user/supervised_user_extensions_delegate_impl.h",
+diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
+index 5fd74f6..8a5975e 100644
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -614,8 +614,6 @@ static_library("extensions") {
+     "forced_extensions/install_stage_tracker_factory.h",
+     "global_shortcut_listener.cc",
+     "global_shortcut_listener.h",
+-    "global_shortcut_listener_android.cc",
+-    "global_shortcut_listener_android.h",
+     "install_gate.h",
+     "install_observer.cc",
+     "install_observer.h",
+diff --git a/chrome/browser/extensions/extension_commands_global_registry.cc b/chrome/browser/extensions/extension_commands_global_registry.cc
+index 17d736a..6fadfc1 100644
+--- a/chrome/browser/extensions/extension_commands_global_registry.cc
++++ b/chrome/browser/extensions/extension_commands_global_registry.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/extensions/extension_commands_global_registry.h"
+ 
+ #include "base/lazy_instance.h"
++#include "build/build_config.h"
+ #include "chrome/browser/extensions/api/commands/command_service.h"
+ #include "chrome/browser/extensions/global_shortcut_listener.h"
+ #include "extensions/common/extension.h"
+@@ -18,10 +19,15 @@ ExtensionCommandsGlobalRegistry::ExtensionCommandsGlobalRegistry(
+                                   nullptr),
+       browser_context_(context),
+       registry_for_active_window_(nullptr) {
++  // Android only handles shortcuts in the active window. There is no
++  // system-wide extension shortcut listener to register with.
++#if !BUILDFLAG(IS_ANDROID)
+   Init();
++#endif
+ }
+ 
+ ExtensionCommandsGlobalRegistry::~ExtensionCommandsGlobalRegistry() {
++#if !BUILDFLAG(IS_ANDROID)
+   if (!IsEventTargetsEmpty()) {
+     GlobalShortcutListener* global_shortcut_listener =
+         GlobalShortcutListener::GetInstance();
+@@ -33,6 +39,7 @@ ExtensionCommandsGlobalRegistry::~ExtensionCommandsGlobalRegistry() {
+ 
+     global_shortcut_listener->UnregisterAccelerators(this);
+   }
++#endif
+ }
+ 
+ static base::LazyInstance<BrowserContextKeyedAPIFactory<
+@@ -62,6 +69,7 @@ bool ExtensionCommandsGlobalRegistry::IsRegistered(
+ void ExtensionCommandsGlobalRegistry::AddExtensionKeybindings(
+     const extensions::Extension* extension,
+     const std::string& command_name) {
++#if !BUILDFLAG(IS_ANDROID)
+   // This object only handles named commands, not browser/page actions.
+   if (ShouldIgnoreCommand(command_name))
+     return;
+@@ -91,19 +99,24 @@ void ExtensionCommandsGlobalRegistry::AddExtensionKeybindings(
+ 
+     AddEventTarget(accelerator, extension->id(), iter->second.command_name());
+   }
++#endif
+ }
+ 
+ void ExtensionCommandsGlobalRegistry::RemoveExtensionKeybindingImpl(
+     const ui::Accelerator& accelerator,
+     const std::string& command_name) {
++#if !BUILDFLAG(IS_ANDROID)
+   GlobalShortcutListener::GetInstance()->UnregisterAccelerator(
+       accelerator, this);
++#endif
+ }
+ 
+ void ExtensionCommandsGlobalRegistry::OnShortcutHandlingSuspended(
+     bool suspended) {
++#if !BUILDFLAG(IS_ANDROID)
+   GlobalShortcutListener::GetInstance()->SetShortcutHandlingSuspended(
+       suspended);
++#endif
+   if (registry_for_active_window())
+     registry_for_active_window()->SetShortcutHandlingSuspended(suspended);
+ }
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
 index 3f4929c..766fba0 100644
 --- a/chrome/browser/ui/BUILD.gn
@@ -212,6 +294,43 @@ index 3f4929c..766fba0 100644
      sources += [
        "supervised_user/parent_permission_dialog.h",
        "views/supervised_user/extension_install_blocked_by_parent_dialog_view.cc",
+diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
+index c2e1e39..5691ef5 100644
+--- a/chrome/chrome_paks.gni
++++ b/chrome/chrome_paks.gni
+@@ -136,7 +136,7 @@ template("chrome_extra_paks") {
+       sources += invoker.additional_paks
+     }
+ 
+-    if (true) {
++    if (!is_android) {
+       # New paks should be added here by default.
+       sources += [
+         "$root_gen_dir/chrome/access_code_cast_resources.pak",
+@@ -351,7 +351,7 @@ template("chrome_extra_paks") {
+       sources += [ "$root_gen_dir/chrome/webui_js_error_resources.pak" ]
+       deps += [ "//chrome/browser/resources/webui_js_error:resources" ]
+     }
+-    if (!is_android && !is_chromeos_ash || true) {
++    if (!is_android && !is_chromeos_ash) {
+       sources += [
+         "$root_gen_dir/chrome/profile_picker_resources.pak",
+         "$root_gen_dir/chrome/welcome_resources.pak",
+@@ -377,12 +377,12 @@ template("chrome_extra_paks") {
+       deps += [ "//chrome/browser/resources/connectors_internals:resources" ]
+     }
+ 
+-    if (is_win || is_mac || is_linux || is_chromeos_lacros || is_fuchsia || true) {
++    if (is_win || is_mac || is_linux || is_chromeos_lacros || is_fuchsia) {
+       sources += [ "$root_gen_dir/chrome/browser_switch_resources.pak" ]
+       deps += [ "//chrome/browser/resources/browser_switch:resources" ]
+     }
+ 
+-    if (is_win || is_mac || is_linux || is_chromeos || is_fuchsia || is_android) {
++    if (is_win || is_mac || is_linux || is_chromeos || is_fuchsia) {
+       sources += [ "$root_gen_dir/chrome/discards_resources.pak" ]
+       deps += [ "//chrome/browser/resources/discards:resources" ]
+     }
 diff --git a/chrome/renderer/BUILD.gn b/chrome/renderer/BUILD.gn
 index a96fba8..c6b072c 100644
 --- a/chrome/renderer/BUILD.gn
