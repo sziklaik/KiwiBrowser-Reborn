@@ -414,6 +414,55 @@ index 3f4929c..8236626 100644
      }
  
      if (use_aura) {
+diff --git a/chrome/browser/ui/android/toolbar/BUILD.gn b/chrome/browser/ui/android/toolbar/BUILD.gn
+index ef4b6e6..5e26171 100644
+--- a/chrome/browser/ui/android/toolbar/BUILD.gn
++++ b/chrome/browser/ui/android/toolbar/BUILD.gn
+@@ -90,7 +90,6 @@ android_library("java") {
+     "java/src/org/chromium/chrome/browser/toolbar/top/TabSwitcherActionMenuCoordinator.java",
+     "java/src/org/chromium/chrome/browser/toolbar/top/TabSwitcherModeTTCoordinator.java",
+     "java/src/org/chromium/chrome/browser/toolbar/top/TabSwitcherModeTopToolbar.java",
+-    "java/src/org/chromium/chrome/browser/toolbar/top/HandButton.java",
+     "java/src/org/chromium/chrome/browser/toolbar/top/ToggleTabStackButton.java",
+     "java/src/org/chromium/chrome/browser/toolbar/top/ToggleTabStackButtonCoordinator.java",
+     "java/src/org/chromium/chrome/browser/toolbar/top/Toolbar.java",
+diff --git a/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml b/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
+index 8874694..9357b11 100644
+--- a/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
++++ b/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
+@@ -48,9 +48,10 @@
+             android:layout_width="52dp"
+             style="@style/ToolbarButton" />
+ 
+-        <org.chromium.chrome.browser.toolbar.top.HandButton
++        <org.chromium.ui.widget.ChromeImageButton
+             android:id="@+id/hand_button"
+             style="@style/ToolbarButton"
++            android:contentDescription="@string/accessibility_preferences_enable_overscroll_button_title"
+             android:src="@drawable/btn_toolbar_hand" />
+ 
+         <org.chromium.chrome.browser.toolbar.top.ToggleTabStackButton
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+index 77096e3..f74e45e 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -69,7 +69,6 @@ import org.chromium.chrome.browser.theme.ThemeUtils;
+ import org.chromium.chrome.browser.toolbar.ButtonData;
+ import org.chromium.chrome.browser.toolbar.ButtonData.ButtonSpec;
+ import org.chromium.chrome.browser.toolbar.HomeButton;
+-import org.chromium.chrome.browser.toolbar.top.HandButton;
+ import org.chromium.chrome.browser.toolbar.KeyboardNavigationListener;
+ import org.chromium.chrome.browser.toolbar.R;
+ import org.chromium.chrome.browser.toolbar.TabCountProvider;
+@@ -153,7 +152,7 @@ public class ToolbarPhone extends ToolbarLayout implements OnClickListener, TabC
+     protected @Nullable ToggleTabStackButton mToggleTabStackButton;
+     // Non-null after inflation occurs.
+     protected @NonNull HomeButton mHomeButton;
+-    protected @Nullable HandButton mHandButton;
++    protected @Nullable ImageView mHandButton;
+     private TextView mUrlBar;
+     protected View mUrlActionContainer;
+     protected ImageView mToolbarShadow;
 diff --git a/chrome/browser/ui/web_applications/BUILD.gn b/chrome/browser/ui/web_applications/BUILD.gn
 index 5d2724f..5e53675 100644
 --- a/chrome/browser/ui/web_applications/BUILD.gn
