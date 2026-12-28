@@ -5,6 +5,10 @@ import re
 import sys
 
 
+def android_path(root, path):
+    return root / path[2:] if path.startswith("//") else root / "chrome/android" / path
+
+
 def inputs(root):
     android = root / "chrome/android"
     for group in ("sources", "resources"):
@@ -14,13 +18,21 @@ def inputs(root):
         block = re.search(rf"(?ms)^\s*{name}\s*=\s*\[([^\]]*)\]", data)
         if not block:
             raise ValueError(f"Missing {name} list in {manifest}")
+        # A local Android path and a //chrome/android/ path can denote
+        # the same file. Each Kiwi input must be listed only once.
+        rest = data[:block.start()] + data[block.end():]
+        other_paths = re.findall(r'(?m)^\s*"([^"$]+)"\s*,?\s*$', rest)
+        seen = {android_path(root, path) for path in other_paths}
         items = [line.strip() for line in block[1].splitlines() if line.strip()]
         for item in items:
             literal = re.fullmatch(r'"([^"$]+)"\s*,?', item)
             if not literal:
                 raise ValueError(f"Unsupported input in {name}: {item}")
-            path = literal[1]
-            yield root / path[2:] if path.startswith("//") else android / path
+            path = android_path(root, literal[1])
+            if path in seen:
+                raise ValueError(f"Duplicate Android input in {manifest}: {path}")
+            seen.add(path)
+            yield path
 
 
 def main(root):
