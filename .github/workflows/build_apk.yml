@@ -32,7 +32,10 @@ jobs:
           bash ci/kiwi.sh check
 
   android:
-    if: github.event_name == 'workflow_dispatch'
+    # Explicitly marked CI changes can run preparation without a manual dispatch.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[prepare] '))
     needs: check
     runs-on: ubuntu-22.04
     timeout-minutes: 355
@@ -60,9 +63,16 @@ jobs:
       - name: Fetch pinned Chromium and Android dependencies
         run: bash ci/kiwi.sh sync
       - name: Apply Kiwi, generate ARM64 files and check the build graph
-        run: bash ci/kiwi.sh generate
+        run: |
+          bash ci/kiwi.sh generate
+          {
+            echo "### ARM64 preparation passed"
+            echo "Kiwi revision: $GITHUB_SHA"
+            echo "Chromium revision: $(git -C "$RUNNER_TEMP/reborn/src" rev-parse HEAD)"
+            echo "GN generated the build files, and Ninja validated chrome_public_apk."
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Restore compiler cache
-        if: inputs.target == 'apk'
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'apk'
         id: objects
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
@@ -71,14 +81,14 @@ jobs:
           restore-keys: |
             arm64-${{ hashFiles('CHROMIUM_VERSION', 'ci/arm64.gn') }}-
       - name: Compile ChromePublic.apk from source
-        if: inputs.target == 'apk'
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'apk'
         id: compile
         run: bash ci/kiwi.sh compile
       - name: Verify signature, package and ABI
-        if: inputs.target == 'apk'
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'apk'
         run: bash ci/kiwi.sh verify
       - name: Upload the checked test APK and SHA-256
-        if: inputs.target == 'apk'
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'apk'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: KiwiBrowser-Reborn-arm64-${{ github.run_number }}

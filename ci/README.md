@@ -4,7 +4,10 @@ Open [Kiwi Reborn ARM64](https://github.com/sziklaik/KiwiBrowser-Reborn/actions/
 and run it on the **kiwi** branch. Choose **prepare** to check the Chromium
 checkout, dependencies, overlay and Ninja graph, or **apk** to also compile,
 check and upload the APK and SHA-256 file. A push to the build configuration
-only runs the quick source check. The inherited release workflow still targets
+normally runs only the quick source check. On the `kiwi` branch, prefix a
+build configuration commit with `[prepare] ` to run the same preparation
+checks as the manual **prepare** option. Only a manual **apk** request
+can start compilation. The inherited release workflow still targets
 the original project's infrastructure and is not part of this build.
 
 The source of truth is the Kiwi overlay on Chromium 105.0.5195.24. The upstream
