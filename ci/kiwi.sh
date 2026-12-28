@@ -59,6 +59,9 @@ overlay() {
 
 generate() {
     overlay
+    # Keep the complete list even if GN or Ninja stops at the first missing file.
+    local input_status=0
+    python3 ci/check_inputs.py "$src" || input_status=$?
     cd "$src"
     mkdir -p "$out"
     cp "$repo/ci/arm64.gn" "$out/args.gn"
@@ -68,6 +71,7 @@ generate() {
     /usr/bin/ninja -C "$out" -n chrome_public_apk > "$work/plan.log"
     tail -n 3 "$work/plan.log"
     df -h "$work"
+    return "$input_status"
 }
 
 compile() {
