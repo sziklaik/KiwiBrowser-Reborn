@@ -57,6 +57,7 @@ overlay() {
     # Apply only the reviewed M105 Android GN changes, with full context.
     git -C "$src" apply "$repo/ci/android-extensions.patch"
     git -C "$src" apply "$repo/ci/kiwi-android.patch"
+    git -C "$src" apply "$repo/ci/compile-fixes.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }
@@ -114,9 +115,33 @@ compile() {
     # Keep a time reserve for cache upload before GitHub stops the runner.
     budget=$(( STARTED + 320 * 60 - $(date +%s) ))
     if (( budget < 60 )); then echo '::error::No compile time left after sync'; exit 1; fi
+    local ninja=${NINJA_BIN:-/usr/bin/ninja}
+    local -a goals=(chrome_public_apk)
+    local errors=36
+    if [[ $1 == priority ]]; then
+        # Run the APK's Java and resource actions before the bulk of C++.
+        # Use the same output directory, so Ninja reuses completed actions.
+        "$ninja" -C "$out" -t targets all > "$work/targets.txt"
+        local target
+        goals=()
+        for target in chrome/android:chrome_java \
+            obj/chrome/android/chrome_java.javac.jar \
+            obj/chrome/android/chrome_base_module_resources.resources.zip \
+            obj/chrome/android/chrome_public_apk_base_module_resources.resources.zip \
+            gen/ui/webui/resources/library.manifest gen/chrome/grit/browser_resources.h \
+            obj/net/net/url_request_http_job.o clang_x64/obj/net/net/url_request_http_job.o \
+            obj/chrome/browser/browser/kiwi_app_menu_bridge.o; do
+            if grep -Fq "$target: " "$work/targets.txt"; then
+                goals+=("$target")
+            fi
+        done
+        if (( ${#goals[@]} == 0 )); then echo 'Missing priority targets' >&2; exit 1; fi
+        printf 'Building %s\n' "${goals[@]}"
+        errors=0
+    fi
     # Keep errors from independent actions together for the next incremental run.
-    timeout --signal=INT --kill-after=90s "$budget" "${NINJA_BIN:-/usr/bin/ninja}" \
-        -C "$out" -j4 -k 6 chrome_public_apk 2>&1 | tee "$work/build.log" || {
+    timeout --signal=INT --kill-after=90s "$budget" "$ninja" \
+        -C "$out" -j4 -k "$errors" "${goals[@]}" 2>&1 | tee "$work/build.log" || {
         rc=$?
         grep -E 'FAILED:|: (fatal )?error:|^Error|^Exception|^ninja:|^Traceback|^Caused by:' \
             "$work/build.log" | cut -c1-350 | tail -n 120 || true
@@ -140,7 +165,7 @@ case "${1:-}" in
     check) check ;;
     sync) sync ;;
     generate) generate ;;
-    compile) compile ;;
+    priority|compile) compile "$1" ;;
     verify) verify ;;
-    *) echo "Usage: $0 check|sync|generate|compile|verify" >&2; exit 2 ;;
+    *) echo "Usage: $0 check|sync|generate|priority|compile|verify" >&2; exit 2 ;;
 esac

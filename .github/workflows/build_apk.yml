@@ -107,6 +107,10 @@ jobs:
           key: arm64-${{ hashFiles('CHROMIUM_VERSION', 'ci/arm64.gn') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             arm64-${{ hashFiles('CHROMIUM_VERSION', 'ci/arm64.gn') }}-
+      - name: Compile Android Java, resources and changed native targets
+        if: needs.check.outputs.target == 'apk'
+        id: priority
+        run: bash ci/kiwi.sh priority
       - name: Compile ChromePublic.apk from source
         if: needs.check.outputs.target == 'apk'
         id: compile
@@ -124,7 +128,7 @@ jobs:
           compression-level: 0
           retention-days: 7
       - name: Save compiled objects even after a timeout or compilation error
-        if: "!cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') && steps.objects.outputs.cache-primary-key != ''"
+        if: "!cancelled() && (steps.priority.outcome == 'failure' || steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') && steps.objects.outputs.cache-primary-key != ''"
         continue-on-error: true
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:

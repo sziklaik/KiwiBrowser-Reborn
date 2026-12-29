@@ -1,0 +1,230 @@
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index 7c56c68..69ca8ad 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -180,19 +180,29 @@ android_resources("chrome_base_module_resources") {
+     "java/res_base/xml/network_security_config.xml",
+     "java/res_chromium_base/drawable/themed_app_icon.xml",
+     "java/res_chromium_base/mipmap-hdpi/app_icon.png",
++    "java/res_chromium_base/mipmap-hdpi/ic_background.png",
++    "java/res_chromium_base/mipmap-hdpi/ic_foreground.png",
+     "java/res_chromium_base/mipmap-hdpi/layered_app_icon.png",
+     "java/res_chromium_base/mipmap-hdpi/layered_app_icon_background.png",
+     "java/res_chromium_base/mipmap-mdpi/app_icon.png",
++    "java/res_chromium_base/mipmap-mdpi/ic_background.png",
++    "java/res_chromium_base/mipmap-mdpi/ic_foreground.png",
+     "java/res_chromium_base/mipmap-mdpi/layered_app_icon.png",
+     "java/res_chromium_base/mipmap-mdpi/layered_app_icon_background.png",
+     "java/res_chromium_base/mipmap-nodpi/layered_app_icon_foreground.xml",
+     "java/res_chromium_base/mipmap-xhdpi/app_icon.png",
++    "java/res_chromium_base/mipmap-xhdpi/ic_background.png",
++    "java/res_chromium_base/mipmap-xhdpi/ic_foreground.png",
+     "java/res_chromium_base/mipmap-xhdpi/layered_app_icon.png",
+     "java/res_chromium_base/mipmap-xhdpi/layered_app_icon_background.png",
+     "java/res_chromium_base/mipmap-xxhdpi/app_icon.png",
++    "java/res_chromium_base/mipmap-xxhdpi/ic_background.png",
++    "java/res_chromium_base/mipmap-xxhdpi/ic_foreground.png",
+     "java/res_chromium_base/mipmap-xxhdpi/layered_app_icon.png",
+     "java/res_chromium_base/mipmap-xxhdpi/layered_app_icon_background.png",
+     "java/res_chromium_base/mipmap-xxxhdpi/app_icon.png",
++    "java/res_chromium_base/mipmap-xxxhdpi/ic_background.png",
++    "java/res_chromium_base/mipmap-xxxhdpi/ic_foreground.png",
+     "java/res_chromium_base/mipmap-xxxhdpi/layered_app_icon.png",
+     "java/res_chromium_base/mipmap-xxxhdpi/layered_app_icon_background.png",
+     "java/res_chromium_base/values/channel_constants.xml",
+@@ -2056,19 +2066,29 @@ android_resources("chrome_public_apk_base_module_resources") {
+   sources = [
+     "java/res_chromium_base/drawable/themed_app_icon.xml",
+     "java/res_chromium_base/mipmap-hdpi/app_icon.png",
++    "java/res_chromium_base/mipmap-hdpi/ic_background.png",
++    "java/res_chromium_base/mipmap-hdpi/ic_foreground.png",
+     "java/res_chromium_base/mipmap-hdpi/layered_app_icon.png",
+     "java/res_chromium_base/mipmap-hdpi/layered_app_icon_background.png",
+     "java/res_chromium_base/mipmap-mdpi/app_icon.png",
++    "java/res_chromium_base/mipmap-mdpi/ic_background.png",
++    "java/res_chromium_base/mipmap-mdpi/ic_foreground.png",
+     "java/res_chromium_base/mipmap-mdpi/layered_app_icon.png",
+     "java/res_chromium_base/mipmap-mdpi/layered_app_icon_background.png",
+     "java/res_chromium_base/mipmap-nodpi/layered_app_icon_foreground.xml",
+     "java/res_chromium_base/mipmap-xhdpi/app_icon.png",
++    "java/res_chromium_base/mipmap-xhdpi/ic_background.png",
++    "java/res_chromium_base/mipmap-xhdpi/ic_foreground.png",
+     "java/res_chromium_base/mipmap-xhdpi/layered_app_icon.png",
+     "java/res_chromium_base/mipmap-xhdpi/layered_app_icon_background.png",
+     "java/res_chromium_base/mipmap-xxhdpi/app_icon.png",
++    "java/res_chromium_base/mipmap-xxhdpi/ic_background.png",
++    "java/res_chromium_base/mipmap-xxhdpi/ic_foreground.png",
+     "java/res_chromium_base/mipmap-xxhdpi/layered_app_icon.png",
+     "java/res_chromium_base/mipmap-xxhdpi/layered_app_icon_background.png",
+     "java/res_chromium_base/mipmap-xxxhdpi/app_icon.png",
++    "java/res_chromium_base/mipmap-xxxhdpi/ic_background.png",
++    "java/res_chromium_base/mipmap-xxxhdpi/ic_foreground.png",
+     "java/res_chromium_base/mipmap-xxxhdpi/layered_app_icon.png",
+     "java/res_chromium_base/mipmap-xxxhdpi/layered_app_icon_background.png",
+     "java/res_chromium_base/values/channel_constants.xml",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
+index 5a0f522..19d6638 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
+@@ -36,7 +36,6 @@ import org.chromium.components.version_info.VersionConstants;
+ import org.chromium.url.GURL;
+ 
+ import org.chromium.base.ContextUtils;
+-import org.chromium.chrome.browser.preferences.SharedPreferencesManager;
+ import org.chromium.chrome.browser.night_mode.ThemeType;
+ 
+ /**
+@@ -60,9 +59,11 @@ public class ChromeApplicationImpl extends SplitCompatApplication.Impl {
+ 
+         boolean migrateToDarkTheme = ContextUtils.getAppSharedPreferences().getString("active_theme", "").equals("Diamond Black");
+         if (migrateToDarkTheme) {
+-            SharedPreferencesManager.getInstance().writeIntUnchecked("previous_ui_theme_setting", ThemeType.DARK);
+-            SharedPreferencesManager.getInstance().writeInt("ui_theme_setting", ThemeType.DARK);
+-            SharedPreferencesManager.getInstance().writeStringUnchecked("active_theme", "");
++            ContextUtils.getAppSharedPreferences().edit()
++                    .putInt("previous_ui_theme_setting", ThemeType.DARK)
++                    .putInt("ui_theme_setting", ThemeType.DARK)
++                    .putString("active_theme", "")
++                    .apply();
+         }
+ 
+         if (SplitCompatApplication.isBrowserProcess()) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+index 0a53b0c..672eda4 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+@@ -759,7 +759,8 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
+             // of our control, so we have to disable StrictMode to work. See
+             // https://crbug.com/639352.
+             try (StrictModeContext ignored = StrictModeContext.allowDiskWrites()) {
+-                SharedPreferencesManager.getInstance().writeBooleanUnchecked("is_tablet", DeviceFormFactor.isTablet());
++                ContextUtils.getAppSharedPreferences().edit()
++                        .putBoolean("is_tablet", DeviceFormFactor.isTablet()).apply();
+                 TraceEvent.begin("setContentView(R.layout.main)");
+                 if (ContextUtils.getAppSharedPreferences().getBoolean("enable_bottom_toolbar", false)) {
+                     setContentView(R.layout.main_bottombar);
+@@ -2809,7 +2810,8 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
+                           R.color.media_viewer_bg)));
+               int currentTheme = ContextUtils.getAppSharedPreferences().getInt("ui_theme_setting", 0);
+               SharedPreferencesManager.getInstance().writeBooleanSync("darken_websites_enabled", true);
+-              SharedPreferencesManager.getInstance().writeIntUnchecked("previous_ui_theme_setting", currentTheme);
++              ContextUtils.getAppSharedPreferences().edit()
++                      .putInt("previous_ui_theme_setting", currentTheme).apply();
+               SharedPreferencesManager.getInstance().writeInt("ui_theme_setting", ThemeType.DARK);
+             } else {
+               getWindow().setBackgroundDrawable(new ColorDrawable(
+diff --git a/chrome/browser/browser_resources.grd b/chrome/browser/browser_resources.grd
+index ceb9b3a..21e03b4 100644
+--- a/chrome/browser/browser_resources.grd
++++ b/chrome/browser/browser_resources.grd
+@@ -80,7 +80,7 @@
+         <include name="IDR_CONTACT_CENTER_INSIGHTS_MANIFEST" file="resources\chromeos\contact_center_insights\manifest.json" type="BINDATA" />
+       </if>
+ 
+-      <if expr="not is_android or is_android">
++      <if expr="not is_android">
+         <!-- Page not available for guest. -->
+         <include name="IDR_PAGE_NOT_AVAILABLE_FOR_GUEST_APP_HTML" file="resources\page_not_available_for_guest\app.html" type="BINDATA" />
+         <!-- In-session login flow -->
+@@ -301,7 +301,7 @@
+         </if>
+         <include name="IDR_BRAILLE_MANIFEST" file="resources\chromeos\accessibility\braille_ime\manifest.json" type="BINDATA" />
+       </if>
+-      <if expr="not is_android or is_android">
++      <if expr="not is_android">
+         <include name="IDR_MEDIA_ROUTER_INTERNALS_HTML" file="resources\media_router\internals\media_router_internals.html" type="BINDATA" />
+         <include name="IDR_MEDIA_ROUTER_INTERNALS_CSS" file="resources\media_router\internals\media_router_internals.css" type="BINDATA" />
+         <include name="IDR_MEDIA_ROUTER_INTERNALS_JS" file="${root_gen_dir}\chrome\browser\resources\media_router\internals\tsc\media_router_internals.js" use_base_dir="false" type="BINDATA" />
+@@ -375,11 +375,11 @@
+         <include name="IDR_ARC_POWER_CONTROL_JS" file="resources\chromeos\arc_power_control\arc_power_control.js" type="BINDATA" />
+         <include name="IDR_ARC_POWER_CONTROL_CSS" file="resources\chromeos\arc_power_control\arc_power_control.css" type="BINDATA" />
+       </if>
+-      <if expr="not is_android or is_android">
++      <if expr="not is_android">
+         <!-- Chrome Cart -->
+         <part file="cart/resources/cart_resources.grdp" />
+       </if>
+-      <if expr="not is_android or is_android">
++      <if expr="not is_android">
+         <include name="IDR_DESKTOP_SHARING_HUB_PB" file="${root_gen_dir}\chrome\browser\share\core\resources\desktop_sharing_hub.pb" use_base_dir="false" type="BINDATA" compress="gzip" />
+       </if>
+     </includes>
+diff --git a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsDarkModeController.java b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsDarkModeController.java
+index 8ea9400..597a7d0 100644
+--- a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsDarkModeController.java
++++ b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsDarkModeController.java
+@@ -23,7 +23,6 @@ import java.lang.annotation.RetentionPolicy;
+ import android.content.SharedPreferences.Editor;
+ 
+ import org.chromium.base.ContextUtils;
+-import org.chromium.chrome.browser.preferences.SharedPreferencesManager;
+ import org.chromium.chrome.browser.preferences.Pref;
+ import org.chromium.base.Log;
+ import org.chromium.base.SysUtils;
+@@ -175,7 +174,8 @@ public class WebContentsDarkModeController {
+         else
+           nightModeSettings += "isDarkUi=0";
+ 
+-        SharedPreferencesManager.getInstance().writeStringUnchecked("night_mode_settings", nightModeSettings);
++        ContextUtils.getAppSharedPreferences().edit()
++                .putString("night_mode_settings", nightModeSettings).apply();
+         Log.i("Kiwi", "SetContentCommandLineFlags - Setting new dark mode settings to [" + nightModeSettings + "]");
+     }
+ }
+diff --git a/net/url_request/url_request_http_job.cc b/net/url_request/url_request_http_job.cc
+index 37c9561..5067d39 100644
+--- a/net/url_request/url_request_http_job.cc
++++ b/net/url_request/url_request_http_job.cc
+@@ -346,10 +346,6 @@ void URLRequestHttpJob::OnGotFirstPartySetMetadata(
+   else if (request_info_.url.host().find("news.google.com") != std::string::npos)
+   {
+      request_info_.extra_headers.SetHeader(HttpRequestHeaders::kUserAgent, "Mozilla/5.0 (Linux; Android 9; ONEPLUS A6003) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/71.0.3578.99 Mobile Safari/537.36");
+-     base::Time time = base::Time::Now();
+-     base::Time::Exploded exploded;
+-     time.UTCExplode(&exploded);
+-     request_info_.extra_headers.SetHeader("Cookie", "CONSENT=YES+srp.gws-" + base::StringPrintf("%04d%02d%02d", exploded.year, exploded.month, exploded.day_of_month) + "-0-RC2.en+FX+320;");
+   }
+ 
+   if (request_info_.url.host().find("washingtonpost.com") != std::string::npos) {
+@@ -721,15 +717,6 @@ void URLRequestHttpJob::SetCookieHeaderAndStart(
+     if (!maybe_included_cookies.empty()) {
+       std::string cookie_line =
+           CanonicalCookie::BuildCookieLine(maybe_included_cookies);
+-      if (request_info_.url.host().find("news.google.com") != std::string::npos) {
+-         cookie_line = CanonicalCookie::BuildCookieLineWithoutConsent(maybe_included_cookies);
+-         if (!cookie_line.empty())
+-           cookie_line += "; ";
+-         base::Time time = base::Time::Now();
+-         base::Time::Exploded exploded;
+-         time.UTCExplode(&exploded);
+-         cookie_line += "CONSENT=YES+srp.gws-" + base::StringPrintf("%04d%02d%02d", exploded.year, exploded.month, exploded.day_of_month) + "-0-RC2.en+FX+320;";
+-      }
+       UMA_HISTOGRAM_COUNTS_10000("Cookie.HeaderLength", cookie_line.length());
+       request_info_.extra_headers.SetHeader(HttpRequestHeaders::kCookie,
+                                             cookie_line);
+diff --git a/ui/webui/resources/cr_elements/find_shortcut_behavior.js b/ui/webui/resources/cr_elements/find_shortcut_behavior.js
+index fee963c..393a7e9 100644
+--- a/ui/webui/resources/cr_elements/find_shortcut_behavior.js
++++ b/ui/webui/resources/cr_elements/find_shortcut_behavior.js
+@@ -4,7 +4,7 @@
+ 
+ import {assert, assertNotReached} from '../js/assert.m.js';
+ import {isMac} from '../js/cr.m.js';
+-import {KeyboardShortcutList} from '../js/cr/ui/keyboard_shortcut_list.js';
++import {KeyboardShortcutList} from '../js/cr/ui/keyboard_shortcut_list.m.js';
+ import {isTextInputElement} from '../js/util.m.js';
+ 
+ /**
+diff --git a/ui/webui/resources/cr_elements/find_shortcut_mixin.ts b/ui/webui/resources/cr_elements/find_shortcut_mixin.ts
+index d6e435b..1a48887 100644
+--- a/ui/webui/resources/cr_elements/find_shortcut_mixin.ts
++++ b/ui/webui/resources/cr_elements/find_shortcut_mixin.ts
+@@ -6,7 +6,7 @@ import {dedupingMixin, PolymerElement} from 'chrome://resources/polymer/v3_0/pol
+ 
+ import {assert, assertNotReached} from '../js/assert.m.js';
+ import {isMac} from '../js/cr.m.js';
+-import {KeyboardShortcutList} from '../js/cr/ui/keyboard_shortcut_list.js';
++import {KeyboardShortcutList} from '../js/cr/ui/keyboard_shortcut_list.m.js';
+ import {isTextInputElement} from '../js/util.m.js';
+ 
+ /**
