@@ -107,6 +107,11 @@ jobs:
           key: arm64-${{ hashFiles('CHROMIUM_VERSION', 'ci/arm64.gn') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             arm64-${{ hashFiles('CHROMIUM_VERSION', 'ci/arm64.gn') }}-
+      - name: Package Kiwi app resources before compiling Java and C++
+        if: needs.check.outputs.target == 'apk'
+        run: |
+          "$NINJA_BIN" -C "$RUNNER_TEMP/reborn/src/out/Reborn" -j4 \
+            obj/chrome/android/chrome_app_java_resources.resources.zip
       - name: Compile Android Java, resources and changed native targets
         if: needs.check.outputs.target == 'apk'
         id: priority

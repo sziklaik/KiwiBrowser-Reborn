@@ -33,6 +33,19 @@ def inputs(root):
                 raise ValueError(f"Duplicate Android input in {manifest}: {path}")
             seen.add(path)
             yield path
+        if group == "resources":
+            # The resource packager also rejects files absent from the GN list.
+            res = android / "java/res"
+            unlisted = sorted(
+                path.relative_to(root).as_posix()
+                for path in res.glob("*/*")
+                if path.suffix in {".xml", ".png", ".webp"} and path not in seen
+            )
+            if unlisted:
+                raise ValueError(
+                    f"{len(unlisted)} resources absent from {manifest}:\n"
+                    + "\n".join(unlisted)
+                )
 
 
 def main(root):
