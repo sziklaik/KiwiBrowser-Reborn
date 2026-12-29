@@ -68,6 +68,7 @@ overlay() {
     git -C "$src" apply "$repo/ci/android-native.patch"
     git -C "$src" apply "$repo/ci/android-components.patch"
     git -C "$src" apply "$repo/ci/android-downloads.patch"
+    git -C "$src" apply "$repo/ci/android-link.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }
@@ -155,7 +156,10 @@ compile() {
         -C "$out" -j4 -k "$errors" "${goals[@]}" 2>&1 | tee "$work/build.log" |
         awk '
             /^\[[0-9]+\/[0-9]+\]/ && ++progress % 500 != 1 { next }
+            /^ld.lld: error:/ { refs = 0; ++link_errors }
+            /^>>>/ && ++refs > 2 { next }
             { print substr($0, 1, 1500); fflush() }
+            END { if (link_errors) print "Link errors:", link_errors }
         ' || {
         rc=$?
         grep -E 'FAILED:|: (fatal )?error:|^Error|^Exception|^ninja:|^Traceback|^Caused by:' \

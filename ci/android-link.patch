@@ -1,0 +1,50 @@
+diff --git a/chrome/android/chrome_common_shared_library.gni b/chrome/android/chrome_common_shared_library.gni
+index 2a73ab3..2683da0 100644
+--- a/chrome/android/chrome_common_shared_library.gni
++++ b/chrome/android/chrome_common_shared_library.gni
+@@ -111,6 +111,8 @@ template("chrome_common_shared_library") {
+     } else {
+       deps += [ ":$_linker_script_target" ]
+       inputs = [ "$_linker_script" ]
++      # Collect all link errors from one build of the browser.
++      ldflags += [ "-Wl,--error-limit=0" ]
+       ldflags += [ "-Wl,--version-script=" +
+                    rebase_path(_linker_script, root_build_dir) ]
+     }
+diff --git a/chrome/browser/web_applications/web_app_utils.cc b/chrome/browser/web_applications/web_app_utils.cc
+index 70e3609..beae70f 100644
+--- a/chrome/browser/web_applications/web_app_utils.cc
++++ b/chrome/browser/web_applications/web_app_utils.cc
+@@ -78,6 +78,7 @@ namespace {
+ bool g_skip_main_profile_check_for_testing = false;
+ #endif
+
++#if !BUILDFLAG(IS_ANDROID)
+ GURL EncodeIconAsUrl(const SkBitmap& bitmap) {
+   std::vector<unsigned char> output;
+   gfx::PNGCodec::EncodeBGRASkBitmap(bitmap, false, &output);
+@@ -88,6 +89,7 @@ GURL EncodeIconAsUrl(const SkBitmap& bitmap) {
+       &encoded);
+   return GURL("data:image/png;base64," + encoded);
+ }
++#endif  // !BUILDFLAG(IS_ANDROID)
+
+ // Note: This can never return kBrowser. This is because the user has
+ // specified that the web app should be displayed in a window, and thus
+@@ -240,6 +242,8 @@ content::BrowserContext* GetBrowserContextForWebAppMetrics(
+   return is_web_app_metrics_enabled ? original_profile : nullptr;
+ }
+
++// Android uses WebApkDataProvider in webapps/web_app_offline_android.cc.
++#if !BUILDFLAG(IS_ANDROID)
+ content::mojom::AlternativeErrorPageOverrideInfoPtr GetOfflinePageInfo(
+     const GURL& url,
+     content::RenderFrameHost* render_frame_host,
+@@ -295,6 +299,7 @@ content::mojom::AlternativeErrorPageOverrideInfoPtr GetOfflinePageInfo(
+   alternative_error_page_info->resource_id = IDR_WEBAPP_DEFAULT_OFFLINE_HTML;
+   return alternative_error_page_info;
+ }
++#endif  // !BUILDFLAG(IS_ANDROID)
+
+ base::FilePath GetWebAppsRootDirectory(Profile* profile) {
+   return profile->GetPath().Append(chrome::kWebAppDirname);
