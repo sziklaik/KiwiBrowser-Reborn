@@ -33,7 +33,7 @@ jobs:
         run: |
           [[ "$REQUEST" =~ ^\[diagnose\]\ ([0-9]+)($|[[:space:]]) ]] || exit 1
           job_id=${BASH_REMATCH[1]}
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job_id/logs" > "$RUNNER_TEMP/previous.log"
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job_id/logs" > "$RUNNER_TEMP/previous.log"
           python3 - "$RUNNER_TEMP/previous.log" <<'PY'
           import re
           import sys
@@ -42,7 +42,7 @@ jobs:
           seen = set()
           with open(sys.argv[1], encoding="utf-8-sig", errors="replace") as stream:
               for raw in stream:
-                  line = raw.partition("Z ")[2].rstrip()
+                  line = re.sub(r"\x1b\[[0-9;]*m", "", raw.partition("Z ")[2]).rstrip()
                   if not re.search(r"^FAILED:|: (fatal )?error:|^Error:|^Exception:|^ninja:|^ld.lld:|^aapt2?:|^Caused by:|undefined symbol|^  Cache size|^Cache saved", line):
                       continue
                   line = line[:450]
@@ -50,7 +50,7 @@ jobs:
                       continue
                   seen.add(line)
                   if total < 2000000:
-                      print("  " + line)
+                      print("  " + "".join(c for c in line if c.isprintable()))
                   total += len(line)
           print(f"Unique diagnostics: {len(seen)}, characters: {total}")
           PY
