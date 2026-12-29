@@ -16,6 +16,11 @@
     <item name="tabswitcher_single_drawable" type="id"/>
     <item name="custom_tab_bottom_bar_wrapper" type="id"/>
 
+    <!-- Kiwi action IDs used by the menu handlers even when omitted from main_menu. -->
+    <item type="id" name="clear_data_menu_id" />
+    <item type="id" name="disable_proxy_id" />
+    <item type="id" name="exit_id" />
+
     <!-- Media playback notification -->
     <item type="id" name="media_playback_notification" />
 

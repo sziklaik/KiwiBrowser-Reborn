@@ -90,10 +90,26 @@ index 5a0f522..19d6638 100644
  
          if (SplitCompatApplication.isBrowserProcess()) {
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
-index 0a53b0c..672eda4 100644
+index 4c31278..f3837ae 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
-@@ -759,7 +759,8 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
+@@ -24,6 +24,7 @@ import android.os.SystemClock;
+ import android.util.Pair;
+ import android.util.TypedValue;
+ import android.view.Display.Mode;
++import android.view.Gravity;
+ import android.view.MenuItem;
+ import android.view.View;
+ import android.view.ViewGroup;
+@@ -35,6 +36,7 @@ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ import androidx.annotation.RequiresApi;
+ import androidx.annotation.VisibleForTesting;
++import androidx.coordinatorlayout.widget.CoordinatorLayout;
+
+ import org.chromium.base.ActivityState;
+ import org.chromium.base.ApplicationStatus;
+@@ -758,13 +760,10 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
              // of our control, so we have to disable StrictMode to work. See
              // https://crbug.com/639352.
              try (StrictModeContext ignored = StrictModeContext.allowDiskWrites()) {
@@ -101,9 +117,36 @@ index 0a53b0c..672eda4 100644
 +                ContextUtils.getAppSharedPreferences().edit()
 +                        .putBoolean("is_tablet", DeviceFormFactor.isTablet()).apply();
                  TraceEvent.begin("setContentView(R.layout.main)");
-                 if (ContextUtils.getAppSharedPreferences().getBoolean("enable_bottom_toolbar", false)) {
-                     setContentView(R.layout.main_bottombar);
-@@ -2809,7 +2810,8 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
+-                if (ContextUtils.getAppSharedPreferences().getBoolean("enable_bottom_toolbar", false)) {
+-                    setContentView(R.layout.main_bottombar);
+-                } else {
+-                    setContentView(R.layout.main);
+-                }
++                setContentView(R.layout.main);
+                 TraceEvent.end("setContentView(R.layout.main)");
+                 if (getControlContainerLayoutId() != ActivityUtils.NO_RESOURCE_ID) {
+                     ViewStub toolbarContainerStub =
+@@ -804,6 +803,19 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
+         mRootUiCoordinator.getStatusBarColorController().updateStatusBarColor();
+
+         ViewGroup rootView = (ViewGroup) getWindow().getDecorView().getRootView();
++        // The normal and pre-inflated tabbed layouts both use the same container.
++        if (getControlContainerLayoutId() == R.layout.control_container
++                && ContextUtils.getAppSharedPreferences().getBoolean(
++                        "enable_bottom_toolbar", false)) {
++            View controls = rootView.findViewById(R.id.control_container);
++            if (controls != null
++                    && controls.getLayoutParams() instanceof CoordinatorLayout.LayoutParams) {
++                CoordinatorLayout.LayoutParams params =
++                        (CoordinatorLayout.LayoutParams) controls.getLayoutParams();
++                params.gravity = Gravity.BOTTOM | Gravity.START;
++                controls.setLayoutParams(params);
++            }
++        }
+         mCompositorViewHolderSupplier.set(
+                 (CompositorViewHolder) findViewById(R.id.compositor_view_holder));
+
+@@ -2800,12 +2812,13 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
                            R.color.media_viewer_bg)));
                int currentTheme = ContextUtils.getAppSharedPreferences().getInt("ui_theme_setting", 0);
                SharedPreferencesManager.getInstance().writeBooleanSync("darken_websites_enabled", true);
@@ -113,6 +156,12 @@ index 0a53b0c..672eda4 100644
                SharedPreferencesManager.getInstance().writeInt("ui_theme_setting", ThemeType.DARK);
              } else {
                getWindow().setBackgroundDrawable(new ColorDrawable(
+                           ApiCompatibilityUtils.getColor(getResources(),
+-                          R.color.resizing_background_color)));
++                          R.color.window_background_color)));
+               int previousTheme = ContextUtils.getAppSharedPreferences().getInt("previous_ui_theme_setting", 0);
+               SharedPreferencesManager.getInstance().writeBooleanSync("darken_websites_enabled", false);
+               SharedPreferencesManager.getInstance().writeInt("ui_theme_setting", previousTheme);
 diff --git a/chrome/browser/browser_resources.grd b/chrome/browser/browser_resources.grd
 index ceb9b3a..21e03b4 100644
 --- a/chrome/browser/browser_resources.grd
@@ -171,6 +220,22 @@ index 8ea9400..597a7d0 100644
          Log.i("Kiwi", "SetContentCommandLineFlags - Setting new dark mode settings to [" + nightModeSettings + "]");
      }
  }
+diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarData.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarData.java
+index 2b0a1b9..7d0ef46 100644
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarData.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarData.java
+@@ -49,6 +49,11 @@ public class UrlBarData {
+      */
+     public static final UrlBarData EMPTY = forNonUrlText("");
+
++    /** Rewrite only the leading scheme, leaving nested URLs and query text intact. */
++    public static String replaceOnce(String url, String prefix, String replacement) {
++        return url.startsWith(prefix) ? replacement + url.substring(prefix.length()) : url;
++    }
++
+     public static UrlBarData forUrl(String url) {
+         return forUrlAndText(url, url, null);
+     }
 diff --git a/net/url_request/url_request_http_job.cc b/net/url_request/url_request_http_job.cc
 index 37c9561..5067d39 100644
 --- a/net/url_request/url_request_http_job.cc
