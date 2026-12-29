@@ -1,0 +1,391 @@
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index ee21048..c654f7c 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -6836,6 +6836,28 @@ static_library("browser") {
+     deps += [ "//media/mojo/mojom:remoting" ]
+   }
+
++  if (is_android && enable_extensions) {
++    # Use real CRX detection, approval and unpacking instead of the upstream
++    # Android handler that always identifies CRXs as normal downloads.
++    sources -= [ "download/download_crx_util_android.cc" ]
++    sources += [
++      "content_settings/generated_cookie_prefs.cc",
++      "content_settings/generated_notification_pref.cc",
++      "download/download_crx_util.cc",
++      "intranet_redirect_detector.cc",
++      "password_manager/generated_password_leak_detection_pref.cc",
++      "safe_browsing/generated_safe_browsing_pref.cc",
++      "sync/glue/extension_model_type_controller.cc",
++      "sync/glue/extension_setting_model_type_controller.cc",
++      "upgrade_detector/build_state.cc",
++    ]
++    if (enable_supervised_users) {
++      sources += [
++        "supervised_user/supervised_user_extensions_metrics_recorder.cc",
++      ]
++    }
++  }
++
+   if (enable_extensions) {
+     sources += [
+       "accessibility/animation_policy_prefs.cc",
+diff --git a/chrome/browser/download/download_crx_util.cc b/chrome/browser/download/download_crx_util.cc
+index 202bc65..5739a15 100644
+--- a/chrome/browser/download/download_crx_util.cc
++++ b/chrome/browser/download/download_crx_util.cc
+@@ -6,6 +6,8 @@
+
+ #include "chrome/browser/download/download_crx_util.h"
+
++#include "build/build_config.h"
++
+ #include <memory>
+
+ #include "chrome/browser/chrome_notification_types.h"
+@@ -55,12 +57,16 @@ std::unique_ptr<ExtensionInstallPrompt> CreateExtensionInstallPrompt(
+         content::DownloadItemUtils::GetWebContents(
+             const_cast<DownloadItem*>(&download_item));
+     if (!web_contents) {
++#if BUILDFLAG(IS_ANDROID)
++      return std::make_unique<ExtensionInstallPrompt>(profile, nullptr);
++#else
+       Browser* browser = chrome::FindLastActiveWithProfile(profile);
+       if (!browser) {
+         browser = Browser::Create(
+             Browser::CreateParams(Browser::TYPE_NORMAL, profile, true));
+       }
+       web_contents = browser->tab_strip_model()->GetActiveWebContents();
++#endif
+     }
+     return std::make_unique<ExtensionInstallPrompt>(web_contents);
+   }
+diff --git a/chrome/browser/extensions/browser_context_keyed_service_factories.cc b/chrome/browser/extensions/browser_context_keyed_service_factories.cc
+index 723428a..e96ffca 100644
+--- a/chrome/browser/extensions/browser_context_keyed_service_factories.cc
++++ b/chrome/browser/extensions/browser_context_keyed_service_factories.cc
+@@ -118,7 +118,9 @@ void EnsureBrowserContextKeyedServiceFactoriesBuilt() {
+   extensions::PluginManager::GetFactoryInstance();
+ #endif
+   extensions::PreferenceAPI::GetFactoryInstance();
++#if !BUILDFLAG(IS_ANDROID)
+   extensions::ProcessesAPI::GetFactoryInstance();
++#endif
+   extensions::SafeBrowsingPrivateEventRouterFactory::GetInstance();
+   extensions::SessionsAPI::GetFactoryInstance();
+   extensions::SettingsPrivateEventRouterFactory::GetInstance();
+diff --git a/chrome/browser/extensions/extension_install_prompt.cc b/chrome/browser/extensions/extension_install_prompt.cc
+index 60b212a..616eac8 100644
+--- a/chrome/browser/extensions/extension_install_prompt.cc
++++ b/chrome/browser/extensions/extension_install_prompt.cc
+@@ -4,9 +4,12 @@
+
+ #include "chrome/browser/extensions/extension_install_prompt.h"
+
++#include "build/build_config.h"
++
+ #include <utility>
+
+ #include "base/bind.h"
++#include "base/callback_helpers.h"
+ #include "base/location.h"
+ #include "base/observer_list.h"
+ #include "base/strings/string_number_conversions.h"
+@@ -520,7 +523,6 @@ ExtensionInstallPrompt::ExtensionInstallPrompt(content::WebContents* contents)
+                    : nullptr),
+       extension_(nullptr),
+       install_ui_(extensions::CreateExtensionInstallUI(profile_)),
+-      contents_(contents),
+       show_params_(new ExtensionInstallPromptShowParams(contents)),
+       did_call_show_dialog_(false) {}
+
+@@ -647,32 +649,58 @@ void ExtensionInstallPrompt::LoadImageIfNeeded() {
+                                          weak_factory_.GetWeakPtr()));
+ }
+
+-// Ensures that OnDialogClosed is only called once.
+-class CloseDialogCallbackWrapper
+-    : public base::RefCountedThreadSafe<CloseDialogCallbackWrapper> {
+- public:
+-
+-  explicit CloseDialogCallbackWrapper(ExtensionInstallPrompt::DoneCallback callback)
+-      : callback_(std::move(callback)) {}
+-
+-  void Run(bool dialog_was_suppressed,
+-           bool success,
+-           const std::u16string& user_input) {
+-    if (success) {
+-      LOG(INFO) << "[EXTENSIONS] We received result from extension dialog (ACCEPTED)";
+-      std::move(callback_).Run(ExtensionInstallPrompt::DoneCallbackPayload(ExtensionInstallPrompt::Result::ACCEPTED));
+-    } else {
+-      LOG(INFO) << "[EXTENSIONS] We received result from extension dialog (REJECTED)";
+-      std::move(callback_).Run(ExtensionInstallPrompt::DoneCallbackPayload(ExtensionInstallPrompt::Result::USER_CANCELED));
+-    }
+-  }
+-
+- private:
+-  friend class base::RefCountedThreadSafe<CloseDialogCallbackWrapper>;
+-  ~CloseDialogCallbackWrapper() {}
+-
+-  ExtensionInstallPrompt::DoneCallback callback_;
+-};
++#if BUILDFLAG(IS_ANDROID)
++// Use Kiwi's Android modal dialog for both regular and external installs.
++// A missing parent, suppressed dialog or closed tab cannot count as consent.
++ExtensionInstallPrompt::ShowDialogCallback
++ExtensionInstallPrompt::GetDefaultShowDialogCallback() {
++  return base::BindRepeating(
++      [](std::unique_ptr<ExtensionInstallPromptShowParams> params,
++         DoneCallback done, std::unique_ptr<Prompt> prompt) {
++        auto* tab = params ? params->GetParentWebContents() : nullptr;
++        if (!tab || !prompt || !prompt->extension() ||
++            !params->GetParentWindow() || params->WasParentDestroyed() ||
++            tab->IsBeingDestroyed() || !tab->GetPrimaryMainFrame() ||
++            tab->GetVisibility() != content::Visibility::VISIBLE ||
++            !(prompt->GetDialogButtons() & ui::DIALOG_BUTTON_OK)) {
++          std::move(done).Run(DoneCallbackPayload(Result::ABORTED));
++          return;
++        }
++#if BUILDFLAG(ENABLE_SUPERVISED_USERS)
++        if (prompt->requires_parent_permission()) {
++          std::move(done).Run(DoneCallbackPayload(Result::ABORTED));
++          return;
++        }
++#endif
++        const auto text = prompt->GetPermissionCount()
++                              ? prompt->GetPermissionsAsString()
++                              : prompt->GetDialogTitle();
++        auto callbacks = base::SplitOnceCallback(std::move(done));
++        bool suppressed = false;
++        javascript_dialogs::AppModalDialogManager::GetInstance()
++            ->RunJavaScriptDialog(
++                tab, tab->GetPrimaryMainFrame(),
++                content::JAVASCRIPT_DIALOG_TYPE_CONFIRM, text, std::u16string(),
++                base::BindOnce(
++                    [](std::unique_ptr<ExtensionInstallPromptShowParams> parent,
++                       DoneCallback callback, bool accepted,
++                       const std::u16string&) {
++                      auto* contents = parent->GetParentWebContents();
++                      Result result = Result::ABORTED;
++                      if (contents && parent->GetParentWindow() &&
++                          !parent->WasParentDestroyed() &&
++                          !contents->IsBeingDestroyed() &&
++                          contents->GetVisibility() == content::Visibility::VISIBLE)
++                        result = accepted ? Result::ACCEPTED : Result::USER_CANCELED;
++                      std::move(callback).Run(DoneCallbackPayload(result));
++                    },
++                    std::move(params), std::move(callbacks.first)),
++                &suppressed);
++        if (suppressed)
++          std::move(callbacks.second).Run(DoneCallbackPayload(Result::ABORTED));
++      });
++}
++#endif
+
+ void ExtensionInstallPrompt::ShowConfirmation() {
+   std::unique_ptr<const PermissionSet> permissions_to_display;
+@@ -707,21 +735,6 @@ void ExtensionInstallPrompt::ShowConfirmation() {
+   // Notify observers.
+   prompt_->OnDialogOpened();
+
+-  if (contents_ && contents_->GetPrimaryMainFrame() != nullptr) {
+-    LOG(INFO) << "[EXTENSIONS] contents_ is not empty, displaying prompt";
+-    scoped_refptr<CloseDialogCallbackWrapper> wrapper = new CloseDialogCallbackWrapper(std::move(done_callback_));
+-
+-    if (permissions_to_display) {
+-      bool ignored;
+-      javascript_dialogs::AppModalDialogManager::GetInstance()->RunJavaScriptDialog(
+-          contents_, contents_->GetPrimaryMainFrame(), content::JAVASCRIPT_DIALOG_TYPE_CONFIRM,
+-          prompt_->GetPermissionsAsString(), std::u16string(),
+-                   base::BindOnce(&CloseDialogCallbackWrapper::Run, wrapper, false),
+-                   &ignored);
+-      return;
+-    }
+-  }
+-
+   // If true, auto confirm is enabled and already handled the result.
+   if (AutoConfirmPromptIfEnabled())
+     return;
+@@ -736,17 +749,6 @@ void ExtensionInstallPrompt::ShowConfirmation() {
+ }
+
+ bool ExtensionInstallPrompt::AutoConfirmPromptIfEnabled() {
+-  // Arnaud, TO DO
+-  if (true) {
+-      base::ThreadTaskRunnerHandle::Get()->PostTask(
+-          FROM_HERE,
+-          base::BindOnce(
+-              std::move(done_callback_),
+-              DoneCallbackPayload(ExtensionInstallPrompt::Result::ACCEPTED,
+-                                  extensions::ScopedTestDialogAutoConfirm::
+-                                      GetJustification())));
+-      return true;
+-  }
+   switch (extensions::ScopedTestDialogAutoConfirm::GetAutoConfirmValue()) {
+     case extensions::ScopedTestDialogAutoConfirm::NONE:
+       return false;
+diff --git a/chrome/browser/extensions/extension_install_prompt.h b/chrome/browser/extensions/extension_install_prompt.h
+index 46b5f08..2fd165a 100644
+--- a/chrome/browser/extensions/extension_install_prompt.h
++++ b/chrome/browser/extensions/extension_install_prompt.h
+@@ -391,8 +391,6 @@ class ExtensionInstallPrompt {
+   // The object responsible for doing the UI specific actions.
+   std::unique_ptr<extensions::ExtensionInstallUI> install_ui_;
+
+-  content::WebContents* contents_;
+-
+   // Parameters to show the confirmation UI.
+   std::unique_ptr<ExtensionInstallPromptShowParams> show_params_;
+
+diff --git a/chrome/browser/extensions/extension_install_prompt_show_params.cc b/chrome/browser/extensions/extension_install_prompt_show_params.cc
+index 4ab3130..457c5c2 100644
+--- a/chrome/browser/extensions/extension_install_prompt_show_params.cc
++++ b/chrome/browser/extensions/extension_install_prompt_show_params.cc
+@@ -4,11 +4,17 @@
+
+ #include "chrome/browser/extensions/extension_install_prompt_show_params.h"
+
++#include "build/build_config.h"
++
+ #include <memory>
+
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "chrome/browser/profiles/profile.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/ui/android/tab_model/tab_model.h"
++#include "chrome/browser/ui/android/tab_model/tab_model_list.h"
++#endif
+ #include "chrome/browser/ui/native_window_tracker.h"
+ #include "content/public/browser/web_contents.h"
+
+@@ -30,8 +36,10 @@ ExtensionInstallPromptShowParams::ExtensionInstallPromptShowParams(
+                    : nullptr),
+       parent_web_contents_(contents ? contents->GetWeakPtr() : nullptr),
+       parent_window_(NativeWindowForWebContents(contents)) {
++#if !BUILDFLAG(IS_ANDROID)
+   if (parent_window_)
+     native_window_tracker_ = NativeWindowTracker::Create(parent_window_);
++#endif
+ }
+
+ ExtensionInstallPromptShowParams::ExtensionInstallPromptShowParams(
+@@ -40,8 +48,31 @@ ExtensionInstallPromptShowParams::ExtensionInstallPromptShowParams(
+     : profile_(profile),
+       parent_web_contents_(nullptr),
+       parent_window_(parent_window) {
++#if BUILDFLAG(IS_ANDROID)
++  // Use only a visible tab in this profile and this window. Never pick an
++  // arbitrary tab when several windows are active.
++  content::WebContents* match = nullptr;
++  for (auto* model : TabModelList::models()) {
++    if (model->GetProfile() != profile || !model->IsActiveModel())
++      continue;
++    auto* tab = model->GetActiveWebContents();
++    if (!tab || tab->IsBeingDestroyed() ||
++        tab->GetVisibility() != content::Visibility::VISIBLE ||
++        !tab->GetTopLevelNativeWindow() ||
++        (parent_window && parent_window != tab->GetTopLevelNativeWindow()))
++      continue;
++    if (match)
++      return;
++    match = tab;
++  }
++  if (match) {
++    parent_web_contents_ = match->GetWeakPtr();
++    parent_window_ = match->GetTopLevelNativeWindow();
++  }
++#else
+   if (parent_window_)
+     native_window_tracker_ = NativeWindowTracker::Create(parent_window_);
++#endif
+ }
+
+ ExtensionInstallPromptShowParams::~ExtensionInstallPromptShowParams() = default;
+@@ -51,10 +82,18 @@ content::WebContents* ExtensionInstallPromptShowParams::GetParentWebContents() {
+ }
+
+ gfx::NativeWindow ExtensionInstallPromptShowParams::GetParentWindow() {
++#if BUILDFLAG(IS_ANDROID)
++  auto* tab = GetParentWebContents();
++  return tab && !tab->IsBeingDestroyed() &&
++                 tab->GetTopLevelNativeWindow() == parent_window_
++             ? parent_window_
++             : nullptr;
++#else
+   return (native_window_tracker_ &&
+           !native_window_tracker_->WasNativeWindowClosed())
+              ? parent_window_
+              : nullptr;
++#endif
+ }
+
+ bool ExtensionInstallPromptShowParams::WasParentDestroyed() {
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 8236626..7987d93 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -5356,6 +5356,16 @@ static_library("ui") {
+     }
+   }
+
++  if (is_android && enable_extensions) {
++    sources += [
++      "global_error/global_error.cc",
++      "global_error/global_error_service.cc",
++      "global_error/global_error_service_factory.cc",
++      "tabs/tab_strip_model_observer.cc",
++      "webui/extensions/extensions_internals_source.cc",
++    ]
++  }
++
+   if (enable_extensions) {
+     deps += [
+       "//apps",
+diff --git a/chrome/browser/ui/global_error/global_error.cc b/chrome/browser/ui/global_error/global_error.cc
+index 048c70e..5d6bdb4 100644
+--- a/chrome/browser/ui/global_error/global_error.cc
++++ b/chrome/browser/ui/global_error/global_error.cc
+@@ -27,7 +27,7 @@ GlobalError::Severity GlobalError::GetSeverity() { return SEVERITY_MEDIUM; }
+
+ ui::ImageModel GlobalError::MenuItemIcon() {
+ #if BUILDFLAG(IS_ANDROID)
+-  return ui::ImageModel(
++  return ui::ImageModel::FromImage(
+       ui::ResourceBundle::GetSharedInstance().GetNativeImageNamed(
+           IDR_INPUT_ALERT_MENU));
+ #else
+@@ -42,16 +42,20 @@ GlobalErrorWithStandardBubble::GlobalErrorWithStandardBubble() = default;
+
+ GlobalErrorWithStandardBubble::~GlobalErrorWithStandardBubble() = default;
+
+-bool GlobalErrorWithStandardBubble::HasBubbleView() { return true; }
++bool GlobalErrorWithStandardBubble::HasBubbleView() {
++  return !BUILDFLAG(IS_ANDROID);
++}
+
+ bool GlobalErrorWithStandardBubble::HasShownBubbleView() {
+   return has_shown_bubble_view_;
+ }
+
+ void GlobalErrorWithStandardBubble::ShowBubbleView(Browser* browser) {
++#if !BUILDFLAG(IS_ANDROID)
+   has_shown_bubble_view_ = true;
+   bubble_view_ =
+       GlobalErrorBubbleViewBase::ShowStandardBubbleView(browser, AsWeakPtr());
++#endif
+ }
+
+ GlobalErrorBubbleViewBase* GlobalErrorWithStandardBubble::GetBubbleView() {
+diff --git a/extensions/browser/api/system_cpu/BUILD.gn b/extensions/browser/api/system_cpu/BUILD.gn
+index 38b7f36..3544846 100644
+--- a/extensions/browser/api/system_cpu/BUILD.gn
++++ b/extensions/browser/api/system_cpu/BUILD.gn
+@@ -31,5 +31,5 @@ source_set("system_cpu") {
+   }
+
+-  if (is_linux || is_chromeos) {
++  if (is_linux || is_chromeos || is_android) {
+     sources += [ "cpu_info_provider_linux.cc" ]
+   }
