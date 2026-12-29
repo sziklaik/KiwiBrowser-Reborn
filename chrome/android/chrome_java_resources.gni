@@ -130,8 +130,6 @@ kiwi_java_resources = [
     "//chrome/android/java/res/values-vi/strings.xml",
     "//chrome/android/java/res/values-zh-rCN/strings.xml",
     "//chrome/android/java/res/values-zh-rTW/strings.xml",
-    "//chrome/android/java/res/xml/accessibility_preferences.xml",
-    "//chrome/android/java/res/xml/data_reduction_preferences_off_lite_mode.xml",
     "//chrome/android/java/res/xml/translate_preferences.xml",
     "//chrome/android/java/res/xml/toolbar_preferences.xml",
     "//chrome/android/java/res/xml/tabswitcher_preferences.xml",

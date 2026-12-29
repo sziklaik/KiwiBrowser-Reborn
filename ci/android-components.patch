@@ -1,0 +1,588 @@
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index e306ce8..2600c89 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -317,6 +317,24 @@ are declared in tools/grit/grit_rule.gni.
+         </message>
+       </if>
+
++      <if expr="is_android and enable_extensions">
++        <message name="IDS_FIND" desc="The text label of the Find... menu item">
++          &amp;Find...
++        </message>
++        <message name="IDS_COPY_URL" desc="The text label of the Copy URL menu item for the Hosted App app menu and Chrome Custom Tab right-click menu">
++          Copy &amp;URL
++        </message>
++        <message name="IDS_MANAGED_WITH_HYPERLINK" desc="Message to end users in Enterprise/EDU, with a link for more info (non-ChromeOS)">
++          Your <ph name="BEGIN_LINK">&lt;a href="$1"&gt;</ph>browser is managed<ph name="END_LINK">&lt;/a&gt;</ph> by your organization
++        </message>
++        <message name="IDS_MANAGED_BY_WITH_HYPERLINK" desc="Message to end users in Enterprise/EDU, with a link for more info (non-ChromeOS). MANAGER can be a domain or an email address.">
++          Your <ph name="BEGIN_LINK">&lt;a href="$1"&gt;</ph>browser is managed<ph name="END_LINK">&lt;/a&gt;</ph> by <ph name="MANAGER">$2<ex>example.com</ex></ph>
++        </message>
++        <message name="IDS_MEDIA_GALLERIES_DIALOG_ADD_GALLERY_TITLE" desc="The title of the folder selection dialog for adding a new media gallery.">
++          Add Media Gallery by Directory
++        </message>
++      </if>
++
+       <!-- MD Extensions specific strings -->
+       <if expr="enable_extensions">
+         <part file="extensions_strings.grdp" />
+diff --git a/chrome/app/theme/theme_resources.grd b/chrome/app/theme/theme_resources.grd
+index 65339d2..822024c 100644
+--- a/chrome/app/theme/theme_resources.grd
++++ b/chrome/app/theme/theme_resources.grd
+@@ -318,7 +318,7 @@
+         <structure type="chrome_scaled_image" name="IDR_UPLOAD_VIOLATION_DARK" file="common/upload_violation_dark.png" />
+       </if>
+       <if expr="not _google_chrome">
+-        <if expr="not is_android">
++        <if expr="not is_android or enable_extensions">
+           <structure type="chrome_scaled_image" name="IDR_WEBSTORE_ICON" file="chromium/webstore_icon.png" />
+           <structure type="chrome_scaled_image" name="IDR_WEBSTORE_ICON_16" file="chromium/webstore_icon_16.png" />
+           <structure type="chrome_scaled_image" name="IDR_WEBSTORE_ICON_24" file="chromium/webstore_icon_24.png" />
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index c96f688..aa7af29 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -1294,7 +1294,7 @@ void MaybeAddThrottles(
+
+ // Returns whether |web_contents| is within a hosted app.
+ bool IsInHostedApp(WebContents* web_contents) {
+-#if BUILDFLAG(ENABLE_EXTENSIONS)
++#if BUILDFLAG(ENABLE_EXTENSIONS) && !BUILDFLAG(IS_ANDROID)
+   Browser* browser = chrome::FindBrowserWithWebContents(web_contents);
+   return web_app::AppBrowserController::IsWebApp(browser);
+ #else
+@@ -5146,6 +5146,7 @@ void AddChromeSchemeFactories(
+     content::WebContents* web_contents,
+     const extensions::Extension* extension,
+     ChromeContentBrowserClient::NonNetworkURLLoaderFactoryMap* factories) {
++#if !BUILDFLAG(IS_ANDROID)
+   Profile* profile =
+       Profile::FromBrowserContext(web_contents->GetBrowserContext());
+   InstantService* instant_service =
+@@ -5161,6 +5162,7 @@ void AddChromeSchemeFactories(
+             frame_host, chrome::kChromeSearchScheme,
+             /*allowed_webui_hosts=*/base::flat_set<std::string>()));
+   }
++#endif
+
+   extensions::ChromeExtensionWebContentsObserver* web_observer =
+       extensions::ChromeExtensionWebContentsObserver::FromWebContents(
+@@ -5179,8 +5181,10 @@ void AddChromeSchemeFactories(
+     // are allowed to use chrome://resources/ and chrome://theme/ URLs.
+     allowed_webui_hosts.emplace_back(content::kChromeUIResourcesHost);
+     allowed_webui_hosts.emplace_back(chrome::kChromeUIThemeHost);
++#if !BUILDFLAG(IS_ANDROID)
+     // For testing purposes chrome://webui-test/ is also allowed.
+     allowed_webui_hosts.emplace_back(chrome::kChromeUIWebUITestHost);
++#endif
+   }
+   if (extension->is_extension() || extension->is_legacy_packaged_app() ||
+       (extension->is_platform_app() &&
+diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
+index bbf1a9f..c62297f 100644
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -777,6 +777,7 @@ static_library("extensions") {
+     "//build:branding_buildflags",
+     "//build:chromeos_buildflags",
+     "//build/config/chromebox_for_meetings:buildflags",
++    "//chrome/browser/resources:component_extension_resources",
+     "//chrome:extra_resources",
+     "//chrome:resources",
+     "//chrome:strings",
+diff --git a/chrome/browser/extensions/api/developer_private/inspectable_views_finder.cc b/chrome/browser/extensions/api/developer_private/inspectable_views_finder.cc
+index 87a5db2..1803dda 100644
+--- a/chrome/browser/extensions/api/developer_private/inspectable_views_finder.cc
++++ b/chrome/browser/extensions/api/developer_private/inspectable_views_finder.cc
+@@ -4,9 +4,13 @@
+
+ #include "chrome/browser/extensions/api/developer_private/inspectable_views_finder.h"
+
++#include "build/build_config.h"
++
+ #include <set>
+
++#if !BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/devtools/chrome_devtools_manager_delegate.h"
++#endif
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/common/extensions/api/developer_private.h"
+ #include "content/public/browser/render_frame_host.h"
+@@ -101,8 +105,15 @@ InspectableViewsFinder::ViewList InspectableViewsFinder::GetViewsForExtension(
+     const Extension& extension,
+     bool is_enabled) {
+   ViewList result;
++#if BUILDFLAG(IS_ANDROID)
++  // The Android DevTools server has no desktop inspection policy delegate.
++  // Keep the default restriction for force-installed extensions.
++  if (Manifest::IsPolicyLocation(extension.location()))
++    return result;
++#else
+   if (!ChromeDevToolsManagerDelegate::AllowInspection(profile_, &extension))
+     return result;
++#endif
+   GetViewsForExtensionForProfile(
+       extension, profile_, is_enabled, false, &result);
+   if (profile_->HasPrimaryOTRProfile()) {
+diff --git a/chrome/browser/extensions/api/messaging/native_process_launcher.cc b/chrome/browser/extensions/api/messaging/native_process_launcher.cc
+index 349f7b4..d94a05a 100644
+--- a/chrome/browser/extensions/api/messaging/native_process_launcher.cc
++++ b/chrome/browser/extensions/api/messaging/native_process_launcher.cc
+@@ -249,7 +249,9 @@ void NativeProcessLauncherImpl::Core::DoLaunchOnThreadPool(
+   if (!error_arg_.empty()) {
+     send_connect_id = true;
+     command_line.AppendArg(error_arg_);
+-  } else if (manifest->supports_native_initiated_connections() &&
++  }
++#if !BUILDFLAG(IS_ANDROID)
++  else if (manifest->supports_native_initiated_connections() &&
+              !profile_directory_.empty()) {
+     send_connect_id = true;
+     base::FilePath exe_path;
+@@ -287,6 +289,7 @@ void NativeProcessLauncherImpl::Core::DoLaunchOnThreadPool(
+     command_line.AppendArg(
+         base::StrCat({"--reconnect-command=", encoded_reconnect_command}));
+   }
++#endif
+
+   if (send_connect_id && !connect_id_.empty()) {
+     command_line.AppendArg(base::StrCat(
+diff --git a/chrome/browser/extensions/api/messaging/native_process_launcher_posix.cc b/chrome/browser/extensions/api/messaging/native_process_launcher_posix.cc
+index caf9274..50dbd45 100644
+--- a/chrome/browser/extensions/api/messaging/native_process_launcher_posix.cc
++++ b/chrome/browser/extensions/api/messaging/native_process_launcher_posix.cc
+@@ -21,6 +21,7 @@ namespace extensions {
+
+ namespace {
+
++#if !BUILDFLAG(IS_ANDROID)
+ base::FilePath FindManifestInDir(int dir_key, const std::string& host_name) {
+   base::FilePath base_path;
+   if (base::PathService::Get(dir_key, &base_path)) {
+@@ -30,6 +31,7 @@ base::FilePath FindManifestInDir(int dir_key, const std::string& host_name) {
+   }
+   return base::FilePath();
+ }
++#endif
+
+ }  // namespace
+
+@@ -39,10 +41,12 @@ base::FilePath NativeProcessLauncher::FindManifest(
+     bool allow_user_level_hosts,
+     std::string* error_message) {
+   base::FilePath result;
++#if !BUILDFLAG(IS_ANDROID)
+   if (allow_user_level_hosts)
+     result = FindManifestInDir(chrome::DIR_USER_NATIVE_MESSAGING, host_name);
+   if (result.empty())
+     result = FindManifestInDir(chrome::DIR_NATIVE_MESSAGING, host_name);
++#endif
+
+   if (result.empty())
+     *error_message = "Can't find native messaging host " + host_name;
+diff --git a/chrome/browser/extensions/api/tabs/windows_event_router.cc b/chrome/browser/extensions/api/tabs/windows_event_router.cc
+index 4d0befa..7c7b127 100644
+--- a/chrome/browser/extensions/api/tabs/windows_event_router.cc
++++ b/chrome/browser/extensions/api/tabs/windows_event_router.cc
+@@ -166,6 +166,9 @@ WindowsEventRouter::WindowsEventRouter(Profile* profile)
+       &g_browser_process->platform_part()->key_window_notifier());
+ #elif defined(TOOLKIT_VIEWS)
+   views::WidgetFocusManager::GetInstance()->AddFocusChangeListener(this);
++#elif BUILDFLAG(IS_ANDROID)
++  // Android has no Views focus manager. Keep observing the window controller
++  // list and app registry above.
+ #else
+ #error Unsupported
+ #endif
+diff --git a/chrome/browser/extensions/extension_context_menu_model.cc b/chrome/browser/extensions/extension_context_menu_model.cc
+index 4735460..0ccd487 100644
+--- a/chrome/browser/extensions/extension_context_menu_model.cc
++++ b/chrome/browser/extensions/extension_context_menu_model.cc
+@@ -346,10 +346,7 @@ void ExtensionContextMenuModel::ExecuteCommand(int command_id,
+     }
+     case OPTIONS:
+       DCHECK(OptionsPageInfo::HasOptionsPage(extension));
+-#if 0
+       ExtensionTabUtil::OpenOptionsPage(extension, browser_);
+-#endif
+-      ExtensionTabUtil::OpenOptionsPage(extension, GetActiveWebContents());
+       break;
+     case TOGGLE_VISIBILITY: {
+       bool currently_visible = button_visibility_ == PINNED;
+diff --git a/chrome/browser/extensions/extension_management.cc b/chrome/browser/extensions/extension_management.cc
+index fe263a8..6dc5cce 100644
+--- a/chrome/browser/extensions/extension_management.cc
++++ b/chrome/browser/extensions/extension_management.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/extensions/extension_management.h"
+
++#include "build/build_config.h"
++
+ #include <memory>
+ #include <string>
+ #include <utility>
+@@ -846,6 +848,11 @@ content::BrowserContext* ExtensionManagementFactory::GetBrowserContextToUse(
+
+ void ExtensionManagementFactory::RegisterProfilePrefs(
+     user_prefs::PrefRegistrySyncable* user_prefs) {
++#if BUILDFLAG(IS_ANDROID)
++  // Android has no desktop cloud extension request service to own these prefs.
++  user_prefs->RegisterBooleanPref(prefs::kCloudExtensionRequestEnabled, false);
++  user_prefs->RegisterDictionaryPref(prefs::kCloudExtensionRequestIds);
++#endif
+   user_prefs->RegisterDictionaryPref(pref_names::kExtensionManagement);
+ }
+
+diff --git a/chrome/browser/extensions/tab_helper.cc b/chrome/browser/extensions/tab_helper.cc
+index 65b832a..7605eba 100644
+--- a/chrome/browser/extensions/tab_helper.cc
++++ b/chrome/browser/extensions/tab_helper.cc
+@@ -340,6 +340,7 @@ void TabHelper::DidFinishNavigation(
+   DisableBackForwardCacheIfNecessary(enabled_extensions, context,
+                                      navigation_handle);
+
++#if !BUILDFLAG(IS_ANDROID)
+   Browser* browser = chrome::FindBrowserWithWebContents(web_contents());
+   if (browser && (browser->is_type_app() || browser->is_type_app_popup())) {
+     const Extension* extension = registry->GetInstalledExtension(
+@@ -348,7 +349,9 @@ void TabHelper::DidFinishNavigation(
+       DCHECK(extension->is_app());
+       SetExtensionApp(extension);
+     }
+-  } else {
++  } else
++#endif
++  {
+     UpdateExtensionAppIcon(
+         enabled_extensions.GetExtensionOrAppByURL(navigation_handle->GetURL()));
+   }
+diff --git a/chrome/browser/resources/BUILD.gn b/chrome/browser/resources/BUILD.gn
+index abaa1be..b5e2b0d 100644
+--- a/chrome/browser/resources/BUILD.gn
++++ b/chrome/browser/resources/BUILD.gn
+@@ -155,7 +155,7 @@ if (enable_js_type_check) {
+   }
+ }
+
+-if (!is_android) {
++if (!is_android || enable_extensions) {
+   grit("component_extension_resources") {
+     source = "component_extension_resources.grd"
+
+@@ -178,7 +178,9 @@ if (!is_android) {
+     ]
+     output_dir = "$root_gen_dir/chrome"
+   }
++}
+
++if (!is_android) {
+   grit("webid_resources") {
+     source = "webid/webid_resources.grd"
+     defines = chrome_grit_defines
+diff --git a/chrome/browser/search/search.cc b/chrome/browser/search/search.cc
+index 7d30a9f..072abf9 100644
+--- a/chrome/browser/search/search.cc
++++ b/chrome/browser/search/search.cc
+@@ -34,7 +34,7 @@
+ #include "chrome/browser/supervised_user/supervised_user_url_filter.h"  // nogncheck
+ #endif
+
+-#if !BUILDFLAG(IS_ANDROID) || true
++#if !BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/search/instant_service.h"
+ #include "chrome/browser/search/instant_service_factory.h"
+ #include "chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.h"
+@@ -216,7 +216,7 @@ struct NewTabURLDetails {
+
+ bool IsRenderedInInstantProcess(content::WebContents* contents,
+                                 Profile* profile) {
+-#if BUILDFLAG(IS_ANDROID) && 0
++#if BUILDFLAG(IS_ANDROID)
+   return false;
+ #else
+   content::RenderProcessHost* process_host =
+@@ -260,7 +260,7 @@ bool IsNTPURL(const GURL& url) {
+     return true;
+   }
+
+-#if BUILDFLAG(IS_ANDROID) && 0
++#if BUILDFLAG(IS_ANDROID)
+   return false;
+ #else
+   return NewTabPageUI::IsNewTabPageOrigin(url) ||
+diff --git a/chrome/browser/ui/extensions/extension_action_view_controller.cc b/chrome/browser/ui/extensions/extension_action_view_controller.cc
+index e547ba2..2f4e284 100644
+--- a/chrome/browser/ui/extensions/extension_action_view_controller.cc
++++ b/chrome/browser/ui/extensions/extension_action_view_controller.cc
+@@ -389,12 +389,21 @@ bool ExtensionActionViewController::CanHandleAccelerators() const {
+   // always checking IsEnabled(). It's weird to use a keyboard shortcut on a
+   // disabled action (in most cases, this will result in opening the context
+   // menu).
+-#if 0
+-  if (extension_action_->action_type() == extensions::ActionInfo::TYPE_PAGE)
+-    return IsEnabled(view_delegate_->GetCurrentWebContents());
+-#endif
+-  if (extension_action_->action_type() == extensions::ActionInfo::TYPE_PAGE)
+-    return IsEnabled(TabModelList::GetCurrentTabModel()->GetActiveWebContents());
++  if (extension_action_->action_type() == extensions::ActionInfo::TYPE_PAGE) {
++    if (view_delegate_)
++      return IsEnabled(view_delegate_->GetCurrentWebContents());
++    // Avoid selecting a tab from another profile or an ambiguous multi-window
++    // session while no toolbar delegate is attached.
++    content::WebContents* active = nullptr;
++    for (auto* model : TabModelList::models()) {
++      if (!model->IsActiveModel() || model->GetProfile() != browser_->profile())
++        continue;
++      if (active)
++        return false;
++      active = model->GetActiveWebContents();
++    }
++    return active && IsEnabled(active);
++  }
+   return true;
+ }
+
+diff --git a/chrome/browser/ui/extensions/extension_enable_flow.cc b/chrome/browser/ui/extensions/extension_enable_flow.cc
+index 3147035..2cd010a 100644
+--- a/chrome/browser/ui/extensions/extension_enable_flow.cc
++++ b/chrome/browser/ui/extensions/extension_enable_flow.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/ui/extensions/extension_enable_flow.h"
+
++#include "build/build_config.h"
++
+ #include <memory>
+
+ #include "base/bind.h"
+@@ -129,6 +131,7 @@ void ExtensionEnableFlow::CheckPermissionAndMaybePromptUser() {
+     return;
+   }
+
++#if !BUILDFLAG(IS_ANDROID)
+   if (profiles::IsProfileLocked(profile_->GetPath())) {
+ #if !BUILDFLAG(IS_CHROMEOS_ASH)
+     ProfilePicker::Show(ProfilePicker::Params::FromEntryPoint(
+@@ -137,6 +140,7 @@ void ExtensionEnableFlow::CheckPermissionAndMaybePromptUser() {
+ #endif  // !BUILDFLAG(IS_CHROMEOS_ASH)
+     return;
+   }
++#endif
+
+   extensions::ExtensionPrefs* prefs = extensions::ExtensionPrefs::Get(profile_);
+   if (!prefs->DidExtensionEscalatePermissions(extension_id_)) {
+diff --git a/chrome/browser/ui/webui/extensions/extension_icon_source.cc b/chrome/browser/ui/webui/extensions/extension_icon_source.cc
+index 3a7fdae..8e39a26 100644
+--- a/chrome/browser/ui/webui/extensions/extension_icon_source.cc
++++ b/chrome/browser/ui/webui/extensions/extension_icon_source.cc
+@@ -22,7 +22,6 @@
+ #include "chrome/common/extensions/extension_constants.h"
+ #include "chrome/common/extensions/manifest_handlers/app_launch_info.h"
+ #include "chrome/common/url_constants.h"
+-#include "chrome/grit/component_extension_resources_map.h"
+ #include "extensions/browser/extension_prefs.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/image_loader.h"
+diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
+index 5691ef5..65681a0 100644
+--- a/chrome/chrome_paks.gni
++++ b/chrome/chrome_paks.gni
+@@ -387,6 +387,10 @@ template("chrome_extra_paks") {
+       deps += [ "//chrome/browser/resources/discards:resources" ]
+     }
+
++    if (is_android && enable_extensions) {
++      sources += [ "$root_gen_dir/chrome/component_extension_resources.pak" ]
++      deps += [ "//chrome/browser/resources:component_extension_resources" ]
++    }
+     if (enable_extensions) {
+       sources += [
+         "$root_gen_dir/chrome/extensions_resources.pak",
+diff --git a/chrome/common/chrome_features.cc b/chrome/common/chrome_features.cc
+index f3be2b1..adf2d01 100644
+--- a/chrome/common/chrome_features.cc
++++ b/chrome/common/chrome_features.cc
+@@ -113,10 +113,8 @@ const base::Feature kBackgroundModeAllowRestart{
+     "BackgroundModeAllowRestart", base::FEATURE_DISABLED_BY_DEFAULT};
+ #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+
+-#if !BUILDFLAG(IS_ANDROID)
+ const base::Feature kBlockMigratedDefaultChromeAppSync{
+     "BlockMigratedDefaultChromeAppSync", base::FEATURE_ENABLED_BY_DEFAULT};
+-#endif
+
+ #if BUILDFLAG(IS_CHROMEOS_ASH)
+ // Enable Borealis on Chrome OS.
+@@ -373,12 +371,10 @@ const base::Feature kEnableWebHidOnExtensionServiceWorker{
+     "EnableWebHidOnExtensionServiceWorker", base::FEATURE_DISABLED_BY_DEFAULT};
+ #endif
+
+-#if !BUILDFLAG(IS_ANDROID)
+ // Lazy initialize IndividualSettings for extensions from enterprise policy
+ // that are not installed.
+ const base::Feature kExtensionDeferredIndividualSettings{
+     "ExtensionDeferredIndividualSettings", base::FEATURE_ENABLED_BY_DEFAULT};
+-#endif
+
+ // Controls whether the user justification text field is visible on the
+ // extension request dialog.
+diff --git a/chrome/common/chrome_features.h b/chrome/common/chrome_features.h
+index b7d69ea..20afe65 100644
+--- a/chrome/common/chrome_features.h
++++ b/chrome/common/chrome_features.h
+@@ -95,10 +95,8 @@ COMPONENT_EXPORT(CHROME_FEATURES)
+ extern const base::Feature kBackgroundModeAllowRestart;
+ #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+
+-#if !BUILDFLAG(IS_ANDROID)
+ COMPONENT_EXPORT(CHROME_FEATURES)
+ extern const base::Feature kBlockMigratedDefaultChromeAppSync;
+-#endif
+
+ #if BUILDFLAG(IS_CHROMEOS_ASH)
+ COMPONENT_EXPORT(CHROME_FEATURES) extern const base::Feature kBorealis;
+@@ -259,10 +257,8 @@ COMPONENT_EXPORT(CHROME_FEATURES)
+ extern const base::Feature kEnableWebHidOnExtensionServiceWorker;
+ #endif
+
+-#if !BUILDFLAG(IS_ANDROID)
+ COMPONENT_EXPORT(CHROME_FEATURES)
+ extern const base::Feature kExtensionDeferredIndividualSettings;
+-#endif
+
+ COMPONENT_EXPORT(CHROME_FEATURES)
+ extern const base::Feature kExtensionWorkflowJustification;
+diff --git a/chrome/common/pref_names.cc b/chrome/common/pref_names.cc
+index 55f7c4f..689d448 100644
+--- a/chrome/common/pref_names.cc
++++ b/chrome/common/pref_names.cc
+@@ -2944,7 +2944,7 @@ const char kEasyUnlockLocalStateUserPrefs[] = "easy_unlock.user_prefs";
+ const char kRecoveryComponentNeedsElevation[] =
+     "recovery_component.needs_elevation";
+
+-#if !BUILDFLAG(IS_ANDROID)
++#if !BUILDFLAG(IS_ANDROID) || BUILDFLAG(ENABLE_EXTENSIONS)
+ // Boolean that indicates whether Chrome enterprise extension request is enabled
+ // or not.
+ const char kCloudExtensionRequestEnabled[] =
+diff --git a/chrome/common/pref_names.h b/chrome/common/pref_names.h
+index b40827a..52d7e79 100644
+--- a/chrome/common/pref_names.h
++++ b/chrome/common/pref_names.h
+@@ -986,7 +986,7 @@ extern const char kEasyUnlockLocalStateUserPrefs[];
+
+ extern const char kRecoveryComponentNeedsElevation[];
+
+-#if !BUILDFLAG(IS_ANDROID)
++#if !BUILDFLAG(IS_ANDROID) || BUILDFLAG(ENABLE_EXTENSIONS)
+ extern const char kCloudExtensionRequestEnabled[];
+ extern const char kCloudExtensionRequestIds[];
+ #endif
+diff --git a/components/policy/resources/policy_templates.json b/components/policy/resources/policy_templates.json
+index f5f9a47..92106ad 100644
+--- a/components/policy/resources/policy_templates.json
++++ b/components/policy/resources/policy_templates.json
+@@ -5518,7 +5518,7 @@
+         'type': 'array',
+         'items': { 'type': 'string' },
+       },
+-      'supported_on': ['chrome.*:86-', 'chrome_os:86-'],
++      'supported_on': ['chrome.*:86-', 'chrome_os:86-', 'android:105-'],
+       'features': {
+         'dynamic_refresh': True,
+         'per_profile': True,
+@@ -5542,7 +5542,7 @@
+         'type': 'array',
+         'items': { 'type': 'string' },
+       },
+-      'supported_on': ['chrome.*:86-', 'chrome_os:86-'],
++      'supported_on': ['chrome.*:86-', 'chrome_os:86-', 'android:105-'],
+       'features': {
+         'dynamic_refresh': True,
+         'per_profile': True,
+@@ -5589,7 +5589,7 @@
+         'type': 'array',
+         'items': { 'type': 'string' },
+       },
+-      'supported_on': ['chrome.*:9-', 'chrome_os:11-'],
++      'supported_on': ['chrome.*:9-', 'chrome_os:11-', 'android:105-'],
+       'features': {
+         'dynamic_refresh': True,
+         'per_profile': True,
+@@ -5625,7 +5625,7 @@
+         'items': { 'type': 'string' },
+         'id': 'ExtensionInstallSources',
+       },
+-      'supported_on': ['chrome.*:21-', 'chrome_os:21-'],
++      'supported_on': ['chrome.*:21-', 'chrome_os:21-', 'android:105-'],
+       'features': {
+         'dynamic_refresh': True,
+         'per_profile': True,
+@@ -5723,7 +5723,7 @@
+           'caption': '''Platform app''',
+         },
+       ],
+-      'supported_on': ['chrome.*:25-', 'chrome_os:25-'],
++      'supported_on': ['chrome.*:25-', 'chrome_os:25-', 'android:105-'],
+       'features': {
+         'dynamic_refresh': True,
+         'per_profile': True,
+@@ -5855,7 +5855,7 @@
+         },
+       },
+       'url_schema': 'https://www.chromium.org/administrators/policy-list-3/extension-settings-full',
+-      'supported_on': ['chrome.*:62-', 'chrome_os:62-'],
++      'supported_on': ['chrome.*:62-', 'chrome_os:62-', 'android:105-'],
+       'features': {
+         'dynamic_refresh': True,
+         'per_profile': True,
+@@ -5920,7 +5920,7 @@
+       'owners': ['reillyg@chromium.org', 'file://extensions/OWNERS'],
+       'type': 'main',
+       'schema': { 'type': 'boolean' },
+-      'supported_on': ['chrome.*:80-'],
++      'supported_on': ['chrome.*:80-', 'android:105-'],
+       'features': {
+         'dynamic_refresh': False,
+         'per_profile': True,
+@@ -9769,7 +9769,7 @@
+         'type': 'array',
+         'items': { 'type': 'string' },
+       },
+-      'supported_on': ['chrome.*:65-', 'chrome_os:65-'],
++      'supported_on': ['chrome.*:65-', 'chrome_os:65-', 'android:105-'],
+       'features': {
+         'dynamic_refresh': True,
+         'per_profile': True,
+@@ -13869,7 +13869,7 @@
+       'owners': ['file://components/policy/resources/OWNERS', 'bartfab@chromium.org'],
+       'type': 'main',
+       'schema': { 'type': 'boolean' },
+-      'supported_on': ['chrome.win:31-', 'chrome.linux:31-', 'chrome_os:31-'],
++      'supported_on': ['chrome.win:31-', 'chrome.linux:31-', 'chrome_os:31-', 'android:105-'],
+       'features': {
+         'dynamic_refresh': True,
+         'per_profile': True,
+diff --git a/mojo/public/js/mojo_bindings_resources.grd b/mojo/public/js/mojo_bindings_resources.grd
+index 4200c00..15adaab 100644
+--- a/mojo/public/js/mojo_bindings_resources.grd
++++ b/mojo/public/js/mojo_bindings_resources.grd
+@@ -13,14 +13,12 @@
+   <translations />
+   <release seq="1">
+     <includes>
+-      <!-- All resources included on Android should use the lite bindings. -->
+-      <if expr="not is_android">
++      <!-- The extension renderer also needs the full bindings on Android. -->
+         <include name="IDR_MOJO_MOJO_BINDINGS_JS"
+             file="${root_gen_dir}/mojo/public/js/mojo_bindings.js"
+             use_base_dir="false"
+             resource_path="mojo/mojo/public/js/mojo_bindings.js"
+             type="BINDATA" />
+-      </if>
+       <include name="IDR_MOJO_BINDINGS_JS"
+           file="${root_gen_dir}/mojo/public/js/bindings.js"
+           use_base_dir="false"

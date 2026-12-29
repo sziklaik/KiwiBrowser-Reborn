@@ -58,11 +58,15 @@ overlay() {
     # These paths stay in the fork for reference, but target older APIs.
     git -C "$src" restore --source="$chromium" --worktree \
         --pathspec-from-file="$repo/ci/chromium-java.txt"
+    # Use the pinned Android startup, IPC, download and profile APIs.
+    git -C "$src" restore --source="$chromium" --worktree \
+        --pathspec-from-file="$repo/ci/chromium-native.txt"
     git -C "$src" apply "$repo/ci/android-extensions.patch"
     git -C "$src" apply "$repo/ci/kiwi-android.patch"
     git -C "$src" apply "$repo/ci/compile-fixes.patch"
     git -C "$src" apply "$repo/ci/android-java.patch"
     git -C "$src" apply "$repo/ci/android-native.patch"
+    git -C "$src" apply "$repo/ci/android-components.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }
@@ -146,7 +150,11 @@ compile() {
     fi
     # Keep errors from independent actions together for the next incremental run.
     timeout --signal=INT --kill-after=90s "$budget" "$ninja" \
-        -C "$out" -j4 -k "$errors" "${goals[@]}" 2>&1 | tee "$work/build.log" || {
+        -C "$out" -j4 -k "$errors" "${goals[@]}" 2>&1 | tee "$work/build.log" |
+        awk '
+            /^\[[0-9]+\/[0-9]+\]/ && ++progress % 500 != 1 { next }
+            { print substr($0, 1, 1500); fflush() }
+        ' || {
         rc=$?
         grep -E 'FAILED:|: (fatal )?error:|^Error|^Exception|^ninja:|^Traceback|^Caused by:' \
             "$work/build.log" | cut -c1-350 | tail -n 120 || true
