@@ -1,0 +1,186 @@
+diff --git a/chrome/browser/extensions/api/downloads/downloads_api.cc b/chrome/browser/extensions/api/downloads/downloads_api.cc
+index ff80cae..0bbc91a 100644
+--- a/chrome/browser/extensions/api/downloads/downloads_api.cc
++++ b/chrome/browser/extensions/api/downloads/downloads_api.cc
+@@ -33,8 +33,12 @@
+ #include "base/values.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/browser_process.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/download/android/download_manager_service.h"
++#else
+ #include "chrome/browser/download/bubble/download_bubble_controller.h"
+ #include "chrome/browser/download/bubble/download_bubble_prefs.h"
++#endif
+ #include "chrome/browser/download/download_core_service.h"
+ #include "chrome/browser/download/download_core_service_factory.h"
+ #include "chrome/browser/download/download_danger_prompt.h"
+@@ -42,16 +46,22 @@
+ #include "chrome/browser/download/download_open_prompt.h"
+ #include "chrome/browser/download/download_prefs.h"
+ #include "chrome/browser/download/download_query.h"
++#if !BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/download/download_shelf.h"
++#endif
+ #include "chrome/browser/download/download_stats.h"
++#if !BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
++#endif
+ #include "chrome/browser/icon_loader.h"
+ #include "chrome/browser/icon_manager.h"
+ #include "chrome/browser/platform_util.h"
+ #include "chrome/browser/profiles/profile.h"
++#if !BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/ui/browser.h"
+ #include "chrome/browser/ui/browser_list.h"
+ #include "chrome/browser/ui/browser_window.h"
++#endif
+ #include "chrome/common/extensions/api/downloads.h"
+ #include "components/download/public/common/download_interrupt_reasons.h"
+ #include "components/download/public/common/download_item.h"
+@@ -469,6 +479,7 @@ void GetManagers(content::BrowserContext* context,
+ // the off-record DownloadCoreService if one exists and is requested via
+ // |include_incognito|. This should work regardless of whether |context| is
+ // original or incognito.
++#if !BUILDFLAG(IS_ANDROID)
+ void GetDownloadCoreServices(content::BrowserContext* context,
+                              bool include_incognito,
+                              DownloadCoreService** service,
+@@ -498,6 +509,7 @@ void MaybeSetUiEnabled(DownloadCoreService* service,
+                                                                enabled);
+   }
+ }
++#endif
+
+ DownloadItem* GetDownload(content::BrowserContext* context,
+                           bool include_incognito,
+@@ -1310,7 +1322,7 @@ ExtensionFunction::ResponseAction DownloadsAcceptDangerFunction::Run() {
+       downloads::AcceptDanger::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params.get());
+   PromptOrWait(params->download_id, 10);
+-  return RespondLater();
++  return did_respond() ? AlreadyResponded() : RespondLater();
+ }
+
+ void DownloadsAcceptDangerFunction::PromptOrWait(int download_id, int retries) {
+@@ -1328,6 +1340,11 @@ void DownloadsAcceptDangerFunction::PromptOrWait(int download_id, int retries) {
+     Respond(Error(std::move(error)));
+     return;
+   }
++#if BUILDFLAG(IS_ANDROID)
++  // Android already handles this confirmation in its native download UI.
++  // Never authorize a dangerous file on the extension's behalf.
++  Respond(Error("Confirm the download in the Android download manager."));
++#else
+   bool visible = platform_util::IsVisible(web_contents->GetNativeView());
+   if (!visible) {
+     if (retries > 0) {
+@@ -1352,6 +1369,7 @@ void DownloadsAcceptDangerFunction::PromptOrWait(int download_id, int retries) {
+   if (on_prompt_created_ && !on_prompt_created_->is_null())
+     std::move(*on_prompt_created_).Run(prompt);
+   // Function finishes in DangerPromptCallback().
++#endif
+ }
+
+ void DownloadsAcceptDangerFunction::DangerPromptCallback(
+@@ -1403,6 +1421,11 @@ DownloadsShowDefaultFolderFunction::DownloadsShowDefaultFolderFunction() {}
+ DownloadsShowDefaultFolderFunction::~DownloadsShowDefaultFolderFunction() {}
+
+ ExtensionFunction::ResponseAction DownloadsShowDefaultFolderFunction::Run() {
++#if BUILDFLAG(IS_ANDROID)
++  DownloadManagerService::GetInstance()->OpenDownloadsPage(
++      Profile::FromBrowserContext(browser_context()),
++      DownloadOpenSource::kUnknown);
++#else
+   DownloadManager* manager = NULL;
+   DownloadManager* incognito_manager = NULL;
+   GetManagers(browser_context(), include_incognito_information(), &manager,
+@@ -1411,6 +1434,7 @@ ExtensionFunction::ResponseAction DownloadsShowDefaultFolderFunction::Run() {
+       Profile::FromBrowserContext(browser_context()),
+       DownloadPrefs::FromDownloadManager(manager)->DownloadPath(),
+       platform_util::OPEN_FOLDER, platform_util::OpenOperationCallback());
++#endif
+   RecordApiFunctions(DOWNLOADS_FUNCTION_SHOW_DEFAULT_FOLDER);
+   return RespondNow(NoArguments());
+ }
+@@ -1438,6 +1462,12 @@ ExtensionFunction::ResponseAction DownloadsOpenFunction::Run() {
+             download_extension_errors::kOpenPermission, &error)) {
+     return RespondNow(Error(std::move(error)));
+   }
++#if BUILDFLAG(IS_ANDROID)
++  content::WebContents* web_contents = GetSenderWebContents();
++  if (!web_contents ||
++      web_contents->GetVisibility() != content::Visibility::VISIBLE)
++    return RespondNow(Error(download_extension_errors::kInvisibleContext));
++#else
+   Browser* browser = ChromeExtensionFunctionDetails(this).GetCurrentBrowser();
+   if (Fault(!browser, download_extension_errors::kInvisibleContext, &error))
+     return RespondNow(Error(std::move(error)));
+@@ -1446,6 +1476,7 @@ ExtensionFunction::ResponseAction DownloadsOpenFunction::Run() {
+   if (Fault(!web_contents, download_extension_errors::kInvisibleContext,
+             &error))
+     return RespondNow(Error(std::move(error)));
++#endif
+   // Extensions with debugger permission could fake user gestures and should
+   // not be trusted.
+   if (GetSenderWebContents() &&
+@@ -1455,6 +1486,11 @@ ExtensionFunction::ResponseAction DownloadsOpenFunction::Run() {
+     download_item->OpenDownload();
+     return RespondNow(NoArguments());
+   }
++#if BUILDFLAG(IS_ANDROID)
++  // There is no desktop TabModalConfirmDialog on Android. A request
++  // requiring that extra confirmation must not open the file automatically.
++  return RespondNow(Error("Open this file in the Android download manager."));
++#else
+   // Prompt user for ack to open the download.
+   // TODO(qinmin): check if user prefers to open all download using the same
+   // extension, or check the recent user gesture on the originating webcontents
+@@ -1468,6 +1504,7 @@ ExtensionFunction::ResponseAction DownloadsOpenFunction::Run() {
+     std::move(*on_prompt_created_cb_).Run(download_open_prompt);
+   RecordApiFunctions(DOWNLOADS_FUNCTION_OPEN);
+   return RespondLater();
++#endif
+ }
+
+ void DownloadsOpenFunction::OpenPromptDone(int download_id, bool accept) {
+@@ -1503,6 +1540,11 @@ ExtensionFunction::ResponseAction DownloadsSetShelfEnabledFunction::Run() {
+   }
+
+   RecordApiFunctions(DOWNLOADS_FUNCTION_SET_SHELF_ENABLED);
++#if BUILDFLAG(IS_ANDROID)
++  // The Android download UI stays enabled and has no desktop shelf.
++  if (!params->enabled)
++    return RespondNow(Error("Android download UI cannot be hidden."));
++#else
+   DownloadCoreService* service = nullptr;
+   DownloadCoreService* incognito_service = nullptr;
+   GetDownloadCoreServices(browser_context(), include_incognito_information(),
+@@ -1543,6 +1585,7 @@ ExtensionFunction::ResponseAction DownloadsSetShelfEnabledFunction::Run() {
+        (incognito_service && !incognito_service->IsDownloadUiEnabled()))) {
+     return RespondNow(Error(download_extension_errors::kShelfDisabled));
+   }
++#endif
+
+   return RespondNow(NoArguments());
+ }
+@@ -1562,6 +1605,11 @@ ExtensionFunction::ResponseAction DownloadsSetUiOptionsFunction::Run() {
+   }
+
+   RecordApiFunctions(DOWNLOADS_FUNCTION_SET_UI_OPTIONS);
++#if BUILDFLAG(IS_ANDROID)
++  // The Android download UI stays enabled and has no desktop shelf.
++  if (!options.enabled)
++    return RespondNow(Error("Android download UI cannot be hidden."));
++#else
+   DownloadCoreService* service = nullptr;
+   DownloadCoreService* incognito_service = nullptr;
+   GetDownloadCoreServices(browser_context(), include_incognito_information(),
+@@ -1598,6 +1646,7 @@ ExtensionFunction::ResponseAction DownloadsSetUiOptionsFunction::Run() {
+        (incognito_service && !incognito_service->IsDownloadUiEnabled()))) {
+     return RespondNow(Error(download_extension_errors::kUiDisabled));
+   }
++#endif
+
+   return RespondNow(NoArguments());
+ }

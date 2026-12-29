@@ -67,6 +67,7 @@ overlay() {
     git -C "$src" apply "$repo/ci/android-java.patch"
     git -C "$src" apply "$repo/ci/android-native.patch"
     git -C "$src" apply "$repo/ci/android-components.patch"
+    git -C "$src" apply "$repo/ci/android-downloads.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }
@@ -140,6 +141,7 @@ compile() {
             obj/chrome/android/chrome_public_apk_base_module_resources.resources.zip \
             gen/ui/webui/resources/library.manifest gen/chrome/grit/browser_resources.h \
             obj/net/net/url_request_http_job.o clang_x64/obj/net/net/url_request_http_job.o \
+            obj/chrome/browser/extensions/extensions/downloads_api.o \
             obj/chrome/browser/browser/kiwi_app_menu_bridge.o; do
             if grep -Fq "$target: " "$work/targets.txt"; then
                 goals+=("$target")
