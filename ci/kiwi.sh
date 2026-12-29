@@ -70,6 +70,7 @@ overlay() {
     git -C "$src" apply "$repo/ci/android-downloads.patch"
     git -C "$src" apply "$repo/ci/android-link.patch"
     git -C "$src" apply "$repo/ci/android-extension-services.patch"
+    git -C "$src" apply "$repo/ci/android-tabs.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }
@@ -144,6 +145,16 @@ compile() {
             gen/ui/webui/resources/library.manifest gen/chrome/grit/browser_resources.h \
             obj/net/net/url_request_http_job.o clang_x64/obj/net/net/url_request_http_job.o \
             obj/chrome/browser/extensions/extensions/downloads_api.o \
+            obj/chrome/browser/extensions/extensions/extension_tab_util.o \
+            obj/chrome/browser/extensions/extensions/tabs_api.o \
+            obj/chrome/browser/extensions/extensions/tabs_event_router.o \
+            obj/chrome/browser/extensions/extensions/tab_groups_api.o \
+            obj/chrome/browser/extensions/extensions/developer_private_api.o \
+            obj/chrome/browser/extensions/extensions/extension_install_prompt.o \
+            obj/chrome/browser/ui/ui/tabs/tab_utils.o \
+            obj/chrome/browser/ui/ui/tab_utils.o \
+            obj/chrome/browser/ui/ui/tab_model_jni_bridge.o \
+            obj/chrome/browser/browser/download_crx_util.o \
             obj/chrome/browser/browser/kiwi_app_menu_bridge.o; do
             if grep -Fq "$target: " "$work/targets.txt"; then
                 goals+=("$target")

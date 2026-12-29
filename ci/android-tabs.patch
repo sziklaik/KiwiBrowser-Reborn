@@ -1,0 +1,2007 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelImpl.java
+index cd0f748..0c7d65a 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelImpl.java
+@@ -700,7 +700,30 @@ public class TabModelImpl extends TabModelJniBridge {
+     public void openNewTab(Tab parent, GURL url, @Nullable Origin initiatorOrigin,
+             String extraHeaders, ResourceRequestBody postData, int disposition,
+             boolean persistParentage, boolean isRendererInitiated) {
+-        if (parent.isClosing()) return;
++        openTabInternal(parent, url, initiatorOrigin, extraHeaders, postData, disposition,
++                persistParentage, isRendererInitiated);
++    }
++
++    @Override
++    @Nullable
++    protected Tab createTabForExtension(int parentIndex, GURL url, Origin initiator,
++            boolean active, boolean withOpener, int index) {
++        if (parentIndex < 0 || parentIndex >= getCount() || initiator == null) return null;
++        Tab parent = getTabAt(parentIndex);
++        if (parent == null || parent.isIncognito() != isIncognito()) return null;
++        int disposition = active ? WindowOpenDisposition.NEW_FOREGROUND_TAB
++                                 : WindowOpenDisposition.NEW_BACKGROUND_TAB;
++        Tab created = openTabInternal(parent, url, initiator, "", null, disposition, withOpener,
++                /*isRendererInitiated=*/true);
++        if (created != null && index >= 0) moveTabForExtension(indexOf(created), index);
++        return created;
++    }
++
++    @Nullable
++    private Tab openTabInternal(Tab parent, GURL url, @Nullable Origin initiatorOrigin,
++            String extraHeaders, ResourceRequestBody postData, int disposition,
++            boolean persistParentage, boolean isRendererInitiated) {
++        if (parent.isClosing()) return null;
+
+         boolean incognito = parent.isIncognito();
+         @TabLaunchType
+@@ -728,7 +751,7 @@ public class TabModelImpl extends TabModelJniBridge {
+         if (delegate != null
+                 && delegate.shouldIgnoreNewTab(
+                         url, incognito, isRendererInitiated, initiatorOrigin)) {
+-            return;
++            return null;
+         }
+
+         LoadUrlParams loadUrlParams = new LoadUrlParams(url);
+@@ -736,7 +759,7 @@ public class TabModelImpl extends TabModelJniBridge {
+         loadUrlParams.setVerbatimHeaders(extraHeaders);
+         loadUrlParams.setPostData(postData);
+         loadUrlParams.setIsRendererInitiated(isRendererInitiated);
+-        getTabCreator(incognito).createNewTab(
++        return getTabCreator(incognito).createNewTab(
+                 loadUrlParams, tabLaunchType, persistParentage ? parent : null);
+     }
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java
+index 3b7fb7e..d05d898 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java
+@@ -140,6 +140,31 @@ public abstract class TabModelJniBridge implements TabModel {
+             String extraHeaders, ResourceRequestBody postData, int disposition,
+             boolean persistParentage, boolean isRendererInitiated);
+
++    @CalledByNative
++    @Nullable
++    protected Tab createTabForExtension(int parentIndex, GURL url, Origin initiator,
++            boolean active, boolean withOpener, int index) {
++        return null;
++    }
++
++    @CalledByNative
++    protected boolean adoptTabForExtension(WebContents contents, boolean active) {
++        return getTabCreator(isIncognito()).createTabWithWebContents(null, contents,
++                active ? TabLaunchType.FROM_LONGPRESS_FOREGROUND
++                       : TabLaunchType.FROM_LONGPRESS_BACKGROUND);
++    }
++
++    @CalledByNative
++    protected boolean moveTabForExtension(int from, int to) {
++        if (from < 0 || from >= getCount()) return false;
++        Tab tab = getTabAt(from);
++        if (tab == null || tab.isClosing() || tab.isIncognito() != isIncognito()) return false;
++        int target = to < 0 ? getCount() - 1 : Math.min(to, getCount() - 1);
++        // Android takes the insertion point before the old position is removed.
++        if (target != from) moveTab(tab.getId(), target > from ? target + 1 : target);
++        return indexOf(tab) == target;
++    }
++
+     /**
+      * Creates a Tab with the given WebContents for DevTools.
+      * @param url URL to show.
+diff --git a/chrome/browser/extensions/api/developer_private/developer_private_api.cc b/chrome/browser/extensions/api/developer_private/developer_private_api.cc
+index cbebfe8..be44d5c 100644
+--- a/chrome/browser/extensions/api/developer_private/developer_private_api.cc
++++ b/chrome/browser/extensions/api/developer_private/developer_private_api.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/extensions/api/developer_private/developer_private_api.h"
+
++#include "build/build_config.h"
++
+ #include <stddef.h>
+ #include <memory>
+ #include <string>
+@@ -2014,9 +2016,15 @@ ExtensionFunction::ResponseAction DeveloperPrivateShowOptionsFunction::Run() {
+   if (!web_contents)
+     return RespondNow(Error(kCouldNotFindWebContentsError));
+
++#if BUILDFLAG(IS_ANDROID)
++  if (!ExtensionTabUtil::OpenOptionsPageFromAPI(
++          extension, web_contents->GetBrowserContext()))
++    return RespondNow(Error(kNoOptionsPageForExtensionError));
++#else
+   ExtensionTabUtil::OpenOptionsPage(
+       extension,
+       chrome::FindBrowserWithWebContents(web_contents));
++#endif
+   return RespondNow(NoArguments());
+ }
+
+diff --git a/chrome/browser/extensions/api/tab_groups/tab_groups_api.cc b/chrome/browser/extensions/api/tab_groups/tab_groups_api.cc
+index ba27802..9335fac 100644
+--- a/chrome/browser/extensions/api/tab_groups/tab_groups_api.cc
++++ b/chrome/browser/extensions/api/tab_groups/tab_groups_api.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/extensions/api/tab_groups/tab_groups_api.h"
+
++#include "build/build_config.h"
++
+ #include <memory>
+ #include <string>
+ #include <utility>
+@@ -40,6 +42,7 @@ namespace {
+
+ // Returns true if a group could be moved into the |target_index| of the given
+ // |tab_strip|. Sets the |error| string otherwise.
++#if !BUILDFLAG(IS_ANDROID)
+ bool IndexSupportsGroupMove(TabStripModel* tab_strip,
+                             int target_index,
+                             std::string* error) {
+@@ -65,12 +68,17 @@ bool IndexSupportsGroupMove(TabStripModel* tab_strip,
+   return true;
+ }
+
++#endif
+ }  // namespace
+
+ ExtensionFunction::ResponseAction TabGroupsGetFunction::Run() {
+   std::unique_ptr<api::tab_groups::Get::Params> params(
+       api::tab_groups::Get::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
++#if BUILDFLAG(IS_ANDROID)
++  // Android's Java tab groups do not have a desktop TabGroupModel.
++  return RespondNow(Error(tabs_constants::kTabStripDoesNotSupportTabGroupsError));
++#else
+   int group_id = params->group_id;
+
+   tab_groups::TabGroupId id = tab_groups::TabGroupId::CreateEmpty();
+@@ -86,12 +94,17 @@ ExtensionFunction::ResponseAction TabGroupsGetFunction::Run() {
+
+   return RespondNow(ArgumentList(api::tab_groups::Get::Results::Create(
+       *tab_groups_util::CreateTabGroupObject(id, *visual_data))));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction TabGroupsQueryFunction::Run() {
+   std::unique_ptr<api::tab_groups::Query::Params> params(
+       api::tab_groups::Query::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
++#if BUILDFLAG(IS_ANDROID)
++  // Android's Java tab groups do not have a desktop TabGroupModel.
++  return RespondNow(Error(tabs_constants::kTabStripDoesNotSupportTabGroupsError));
++#else
+
+   base::Value result_list(base::Value::Type::LIST);
+   Profile* profile = Profile::FromBrowserContext(browser_context());
+@@ -158,12 +171,17 @@ ExtensionFunction::ResponseAction TabGroupsQueryFunction::Run() {
+   }
+
+   return RespondNow(OneArgument(std::move(result_list)));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction TabGroupsUpdateFunction::Run() {
+   std::unique_ptr<api::tab_groups::Update::Params> params(
+       api::tab_groups::Update::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
++#if BUILDFLAG(IS_ANDROID)
++  // Android's Java tab groups do not have a desktop TabGroupModel.
++  return RespondNow(Error(tabs_constants::kTabStripDoesNotSupportTabGroupsError));
++#else
+
+   int group_id = params->group_id;
+   Browser* browser = nullptr;
+@@ -208,12 +226,17 @@ ExtensionFunction::ResponseAction TabGroupsUpdateFunction::Run() {
+   return RespondNow(ArgumentList(api::tab_groups::Get::Results::Create(
+       *tab_groups_util::CreateTabGroupObject(tab_group->id(),
+                                              *tab_group->visual_data()))));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction TabGroupsMoveFunction::Run() {
+   std::unique_ptr<api::tab_groups::Move::Params> params(
+       api::tab_groups::Move::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
++#if BUILDFLAG(IS_ANDROID)
++  // Android's Java tab groups do not have a desktop TabGroupModel.
++  return RespondNow(Error(tabs_constants::kTabStripDoesNotSupportTabGroupsError));
++#else
+
+   int group_id = params->group_id;
+   int new_index = params->move_properties.index;
+@@ -229,8 +252,10 @@ ExtensionFunction::ResponseAction TabGroupsMoveFunction::Run() {
+
+   return RespondNow(ArgumentList(api::tab_groups::Get::Results::Create(
+       *tab_groups_util::CreateTabGroupObject(group))));
++#endif
+ }
+
++#if !BUILDFLAG(IS_ANDROID)
+ bool TabGroupsMoveFunction::MoveGroup(int group_id,
+                                       int new_index,
+                                       int* window_id,
+@@ -352,4 +377,5 @@ bool TabGroupsMoveFunction::MoveGroup(int group_id,
+   return true;
+ }
+
++#endif
+ }  // namespace extensions
+diff --git a/chrome/browser/extensions/api/tabs/tabs_api.cc b/chrome/browser/extensions/api/tabs/tabs_api.cc
+index 1e23d1e..d8e2624 100644
+--- a/chrome/browser/extensions/api/tabs/tabs_api.cc
++++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
+@@ -40,6 +40,10 @@
+ #include "chrome/browser/extensions/browser_extension_window_controller.h"
+ #include "chrome/browser/extensions/extension_service.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/ui/android/tab_model/tab_model_jni_bridge.h"
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#endif
+ #include "chrome/browser/extensions/tab_helper.h"
+ #include "chrome/browser/extensions/window_controller.h"
+ #include "chrome/browser/extensions/window_controller_list.h"
+@@ -169,6 +173,7 @@ class ApiParameterExtractor {
+   raw_ptr<T> params_;
+ };
+
++#if !BUILDFLAG(IS_ANDROID)
+ bool GetBrowserFromWindowID(const ChromeExtensionFunctionDetails& details,
+                             int window_id,
+                             Browser** browser,
+@@ -190,6 +195,7 @@ bool GetBrowserFromWindowID(ExtensionFunction* function,
+                                 window_id, browser, error);
+ }
+
++#endif
+ // |error_message| can optionally be passed in and will be set with an
+ // appropriate message if the tab cannot be found by id.
+ bool GetTabById(int tab_id,
+@@ -213,6 +219,18 @@ bool GetTabById(int tab_id,
+   return false;
+ }
+
++#if BUILDFLAG(IS_ANDROID)
++TabModel* ResolveAndroidWindow(ExtensionFunction* function, int window_id) {
++  auto* profile = Profile::FromBrowserContext(function->browser_context());
++  bool include_incognito = function->include_incognito_information();
++  if (window_id == extension_misc::kCurrentWindowId) {
++    return android_tabs::Current(profile, include_incognito,
++                                 function->GetSenderWebContents());
++  }
++  return android_tabs::ById(profile, include_incognito, window_id);
++}
++#endif
++
+ // Gets the WebContents for |tab_id| if it is specified. Otherwise get the
+ // WebContents for the active tab in the |function|'s current window.
+ // Returns nullptr and fills |error| if failed.
+@@ -228,12 +246,19 @@ content::WebContents* GetTabsAPIDefaultWebContents(ExtensionFunction* function,
+                nullptr /* ignore TabStripModel* output */, &web_contents,
+                nullptr /* ignore int tab_index output */, error);
+   } else {
++#if BUILDFLAG(IS_ANDROID)
++    web_contents = android_tabs::Active(
++        ResolveAndroidWindow(function, extension_misc::kCurrentWindowId));
++    if (!web_contents && error)
++      *error = tabs_constants::kNoSelectedTabError;
++#else
+     Browser* browser =
+         ChromeExtensionFunctionDetails(function).GetCurrentBrowser();
+     if (!browser)
+       *error = tabs_constants::kNoCurrentWindowError;
+     else if (!ExtensionTabUtil::GetDefaultTab(browser, &web_contents, nullptr))
+       *error = tabs_constants::kNoSelectedTabError;
++#endif
+   }
+   return web_contents;
+ }
+@@ -252,6 +277,7 @@ void AssignOptionalValue(const std::unique_ptr<T>& source,
+     *destination = std::make_unique<T>(*source);
+ }
+
++#if !BUILDFLAG(IS_ANDROID)
+ ui::WindowShowState ConvertToWindowShowState(windows::WindowState state) {
+   switch (state) {
+     case windows::WINDOW_STATE_NORMAL:
+@@ -300,6 +326,7 @@ bool ExtensionHasLockedFullscreenPermission(const Extension* extension) {
+                           mojom::APIPermissionID::kLockWindowFullscreenPrivate);
+ }
+
++#endif
+ std::unique_ptr<api::tabs::Tab> CreateTabObjectHelper(
+     WebContents* contents,
+     const Extension* extension,
+@@ -312,6 +339,46 @@ std::unique_ptr<api::tabs::Tab> CreateTabObjectHelper(
+                                            extension, tab_strip, tab_index);
+ }
+
++#if BUILDFLAG(IS_ANDROID)
++bool IncludesAndroidWindows(WindowController::TypeFilter filters) {
++  return filters == WindowController::kNoWindowFilter ||
++         (filters & (1 << windows::WINDOW_TYPE_NORMAL));
++}
++
++TabModel* FocusedAndroidWindow(ExtensionFunction* function) {
++  return android_tabs::Current(
++      Profile::FromBrowserContext(function->browser_context()),
++      function->include_incognito_information(), nullptr);
++}
++
++// Only expose tabbed Android activities. Android owns the window bounds.
++base::Value AndroidWindow(ExtensionFunction* function,
++                          TabModel* model,
++                          bool populate) {
++  base::Value::Dict value;
++  value.Set("id", model->GetSessionId().id());
++  value.Set("type", "normal");
++  value.Set("focused", model == FocusedAndroidWindow(function));
++  value.Set("incognito", model->IsOffTheRecord());
++  value.Set("alwaysOnTop", false);
++  if (populate) {
++    base::Value::List tabs;
++    for (int i = 0; i < model->GetTabCount(); ++i) {
++      auto* tab = android_tabs::At(model, i);
++      if (!tab)
++        continue;
++      tabs.Append(base::Value::FromUniquePtrValue(
++          CreateTabObjectHelper(tab, function->extension(),
++                                function->source_context_type(), nullptr, i)
++              ->ToValue()));
++    }
++    value.Set("tabs", std::move(tabs));
++  }
++  return base::Value(std::move(value));
++}
++#endif
++
++#if !BUILDFLAG(IS_ANDROID)
+ // Moves the given tab to the |target_browser|. On success, returns the
+ // new index of the tab in the target tabstrip. On failure, returns -1.
+ // Assumes that the caller has already checked whether the target window is
+@@ -442,6 +509,7 @@ bool WindowBoundsIntersectDisplays(const gfx::Rect& bounds) {
+   return intersect_area >= (bounds.size().GetArea() / 2);
+ }
+
++#endif
+ }  // namespace
+
+ void ZoomModeToZoomSettings(ZoomController::ZoomMode zoom_mode,
+@@ -475,6 +543,13 @@ ExtensionFunction::ResponseAction WindowsGetFunction::Run() {
+   EXTENSION_FUNCTION_VALIDATE(params.get());
+
+   ApiParameterExtractor<windows::Get::Params> extractor(params.get());
++#if BUILDFLAG(IS_ANDROID)
++  auto* model = ResolveAndroidWindow(this, params->window_id);
++  if (!model || !IncludesAndroidWindows(extractor.type_filters()))
++    return RespondNow(Error(tabs_constants::kNoCurrentWindowError));
++  return RespondNow(OneArgument(
++      AndroidWindow(this, model, extractor.populate_tabs())));
++#else
+   Browser* browser = nullptr;
+   std::string error;
+   if (!windows_util::GetBrowserFromWindowID(this, params->window_id,
+@@ -491,6 +566,7 @@ ExtensionFunction::ResponseAction WindowsGetFunction::Run() {
+           *browser, extension(), populate_tab_behavior, source_context_type());
+   return RespondNow(
+       OneArgument(base::Value::FromUniquePtrValue(std::move(windows))));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction WindowsGetCurrentFunction::Run() {
+@@ -499,6 +575,13 @@ ExtensionFunction::ResponseAction WindowsGetCurrentFunction::Run() {
+   EXTENSION_FUNCTION_VALIDATE(params.get());
+
+   ApiParameterExtractor<windows::GetCurrent::Params> extractor(params.get());
++#if BUILDFLAG(IS_ANDROID)
++  auto* model = ResolveAndroidWindow(this, extension_misc::kCurrentWindowId);
++  if (!model || !IncludesAndroidWindows(extractor.type_filters()))
++    return RespondNow(Error(tabs_constants::kNoCurrentWindowError));
++  return RespondNow(OneArgument(
++      AndroidWindow(this, model, extractor.populate_tabs())));
++#else
+   Browser* browser = nullptr;
+   std::string error;
+   if (!windows_util::GetBrowserFromWindowID(
+@@ -515,6 +598,7 @@ ExtensionFunction::ResponseAction WindowsGetCurrentFunction::Run() {
+           *browser, extension(), populate_tab_behavior, source_context_type());
+   return RespondNow(
+       OneArgument(base::Value::FromUniquePtrValue(std::move(windows))));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction WindowsGetLastFocusedFunction::Run() {
+@@ -526,6 +610,13 @@ ExtensionFunction::ResponseAction WindowsGetLastFocusedFunction::Run() {
+       params.get());
+   // The WindowControllerList should contain a list of application,
+   // browser and devtools windows.
++#if BUILDFLAG(IS_ANDROID)
++  auto* model = FocusedAndroidWindow(this);
++  if (!model || !IncludesAndroidWindows(extractor.type_filters()))
++    return RespondNow(Error(tabs_constants::kNoCurrentWindowError));
++  return RespondNow(OneArgument(
++      AndroidWindow(this, model, extractor.populate_tabs())));
++#else
+   Browser* browser = nullptr;
+   for (auto* controller : WindowControllerList::GetInstance()->windows()) {
+     if (controller->GetBrowser() &&
+@@ -550,6 +641,7 @@ ExtensionFunction::ResponseAction WindowsGetLastFocusedFunction::Run() {
+           *browser, extension(), populate_tab_behavior, source_context_type());
+   return RespondNow(
+       OneArgument(base::Value::FromUniquePtrValue(std::move(windows))));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction WindowsGetAllFunction::Run() {
+@@ -559,6 +651,17 @@ ExtensionFunction::ResponseAction WindowsGetAllFunction::Run() {
+
+   ApiParameterExtractor<windows::GetAll::Params> extractor(params.get());
+   base::Value::List window_list;
++#if BUILDFLAG(IS_ANDROID)
++  if (IncludesAndroidWindows(extractor.type_filters())) {
++    auto* profile = Profile::FromBrowserContext(browser_context());
++    for (auto* model : TabModelList::models()) {
++      if (!android_tabs::CanAccess(model, profile, include_incognito_information()) ||
++          !model->GetTabCount())
++        continue;
++      window_list.Append(AndroidWindow(this, model, extractor.populate_tabs()));
++    }
++  }
++#else
+   ExtensionTabUtil::PopulateTabBehavior populate_tab_behavior =
+       extractor.populate_tabs() ? ExtensionTabUtil::kPopulateTabs
+                                 : ExtensionTabUtil::kDontPopulateTabs;
+@@ -574,6 +677,7 @@ ExtensionFunction::ResponseAction WindowsGetAllFunction::Run() {
+             source_context_type())));
+   }
+
++#endif
+   return RespondNow(OneArgument(base::Value(std::move(window_list))));
+ }
+
+@@ -581,6 +685,9 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+   std::unique_ptr<windows::Create::Params> params(
+       windows::Create::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error("Android manages the browser's activity windows."));
++#else
+   std::vector<GURL> urls;
+   TabStripModel* source_tab_strip = NULL;
+   int tab_index = -1;
+@@ -855,12 +962,16 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+
+   return RespondNow(
+       OneArgument(base::Value::FromUniquePtrValue(std::move(result))));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction WindowsUpdateFunction::Run() {
+   std::unique_ptr<windows::Update::Params> params(
+       windows::Update::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error("Android manages the browser's activity windows."));
++#else
+
+   Browser* browser = nullptr;
+   std::string error;
+@@ -994,12 +1105,16 @@ ExtensionFunction::ResponseAction WindowsUpdateFunction::Run() {
+       ExtensionTabUtil::CreateWindowValueForExtension(
+           *browser, extension(), ExtensionTabUtil::kDontPopulateTabs,
+           source_context_type()))));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction WindowsRemoveFunction::Run() {
+   std::unique_ptr<windows::Remove::Params> params(
+       windows::Remove::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error("Android manages the browser's activity windows."));
++#else
+
+   Browser* browser = nullptr;
+   std::string error;
+@@ -1024,6 +1139,7 @@ ExtensionFunction::ResponseAction WindowsRemoveFunction::Run() {
+   }
+   controller->window()->Close();
+   return RespondNow(NoArguments());
++#endif
+ }
+
+ // Tabs ------------------------------------------------------------------------
+@@ -1038,6 +1154,15 @@ ExtensionFunction::ResponseAction TabsGetSelectedFunction::Run() {
+   if (params->window_id.get())
+     window_id = *params->window_id;
+
++#if BUILDFLAG(IS_ANDROID)
++  auto* model = ResolveAndroidWindow(this, window_id);
++  auto* contents = android_tabs::Active(model);
++  if (!contents)
++    return RespondNow(Error(tabs_constants::kNoSelectedTabError));
++  return RespondNow(ArgumentList(tabs::Get::Results::Create(
++      *CreateTabObjectHelper(contents, extension(), source_context_type(),
++                             nullptr, model->GetActiveIndex()))));
++#else
+   Browser* browser = NULL;
+   std::string error;
+   if (!GetBrowserFromWindowID(this, window_id, &browser, &error))
+@@ -1053,6 +1178,7 @@ ExtensionFunction::ResponseAction TabsGetSelectedFunction::Run() {
+   return RespondNow(ArgumentList(tabs::Get::Results::Create(
+       *CreateTabObjectHelper(contents, extension(), source_context_type(),
+                              tab_strip, tab_strip->active_index()))));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction TabsGetAllInWindowFunction::Run() {
+@@ -1064,6 +1190,20 @@ ExtensionFunction::ResponseAction TabsGetAllInWindowFunction::Run() {
+   if (params->window_id.get())
+     window_id = *params->window_id;
+
++#if BUILDFLAG(IS_ANDROID)
++  auto* model = ResolveAndroidWindow(this, window_id);
++  if (!model)
++    return RespondNow(Error(tabs_constants::kNoCurrentWindowError));
++  base::Value::List result;
++  for (int i = 0; i < model->GetTabCount(); ++i) {
++    if (auto* contents = android_tabs::At(model, i)) {
++      result.Append(base::Value::FromUniquePtrValue(
++          CreateTabObjectHelper(contents, extension(), source_context_type(),
++                                nullptr, i)->ToValue()));
++    }
++  }
++  return RespondNow(OneArgument(base::Value(std::move(result))));
++#else
+   Browser* browser = NULL;
+   std::string error;
+   if (!GetBrowserFromWindowID(this, window_id, &browser, &error))
+@@ -1072,6 +1212,7 @@ ExtensionFunction::ResponseAction TabsGetAllInWindowFunction::Run() {
+   return RespondNow(OneArgument(
+       base::Value::FromUniquePtrValue(ExtensionTabUtil::CreateTabList(
+           browser, extension(), source_context_type()))));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction TabsQueryFunction::Run() {
+@@ -1120,6 +1261,26 @@ ExtensionFunction::ResponseAction TabsQueryFunction::Run() {
+
+   base::Value::List result;
+   Profile* profile = Profile::FromBrowserContext(browser_context());
++#if BUILDFLAG(IS_ANDROID)
++  auto* current = android_tabs::Current(
++      profile, include_incognito_information(), GetSenderWebContents());
++  auto* focused = android_tabs::Current(
++      profile, include_incognito_information(), nullptr);
++  for (auto* model : TabModelList::models()) {
++    if (!android_tabs::CanAccess(model, profile, include_incognito_information()))
++      continue;
++    if ((window_id >= 0 && window_id != model->GetSessionId().id()) ||
++        (window_id == extension_misc::kCurrentWindowId && model != current) ||
++        !MatchesBool(params->query_info.current_window.get(), model == current) ||
++        !MatchesBool(params->query_info.last_focused_window.get(),
++                     model == focused) ||
++        (!window_type.empty() &&
++         window_type != tabs_constants::kWindowTypeValueNormal))
++      continue;
++    TabStripModel* tab_strip = nullptr;
++    for (int i = 0; i < model->GetTabCount(); ++i) {
++      WebContents* web_contents = android_tabs::At(model, i);
++#else
+   Browser* last_active_browser =
+       chrome::FindAnyBrowser(profile, include_incognito_information());
+   Browser* current_browser =
+@@ -1168,12 +1329,38 @@ ExtensionFunction::ResponseAction TabsQueryFunction::Run() {
+     for (int i = 0; i < tab_strip->count(); ++i) {
+       WebContents* web_contents = tab_strip->GetWebContentsAt(i);
+
++#endif
+       if (index > -1 && i != index)
+         continue;
+
+       if (!web_contents)
+         continue;
+
++#if BUILDFLAG(IS_ANDROID)
++      const bool active = i == model->GetActiveIndex();
++      const auto& query = params->query_info;
++      if (!MatchesBool(query.highlighted.get(), active) ||
++          !MatchesBool(query.active.get(), active) ||
++          !MatchesBool(query.pinned.get(), false) ||
++          (group_id.has_value() && group_id.value() != -1) ||
++          !MatchesBool(query.auto_discardable.get(), true))
++        continue;
++      if (query.discarded) {
++        const bool discarded =
++            ExtensionTabUtil::GetLoadingStatus(web_contents) ==
++                tabs::TAB_STATUS_UNLOADED && web_contents->WasDiscarded();
++        if (!MatchesBool(query.discarded.get(), discarded))
++          continue;
++      }
++      if (query.audible) {
++        auto* helper = RecentlyAudibleHelper::FromWebContents(web_contents);
++        const bool audible = helper ? helper->WasRecentlyAudible()
++                                    : web_contents->IsCurrentlyAudible();
++        if (!MatchesBool(query.audible.get(), audible))
++          continue;
++      }
++
++#else
+       if (!MatchesBool(params->query_info.highlighted.get(),
+                        tab_strip->IsTabSelected(i))) {
+         continue;
+@@ -1224,6 +1411,7 @@ ExtensionFunction::ResponseAction TabsQueryFunction::Run() {
+         continue;
+       }
+
++#endif
+       if (!MatchesBool(params->query_info.muted.get(),
+                        web_contents->IsAudioMuted())) {
+         continue;
+@@ -1274,9 +1462,11 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+   std::unique_ptr<tabs::Create::Params> params(
+       tabs::Create::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params.get());
++#if !BUILDFLAG(IS_ANDROID)
+   if (!ExtensionTabUtil::IsTabStripEditable())
+     return RespondNow(Error(tabs_constants::kTabStripNotEditableError));
+
++#endif
+   ExtensionTabUtil::OpenTabParams options;
+   AssignOptionalValue(params->create_properties.window_id, &options.window_id);
+   AssignOptionalValue(params->create_properties.opener_tab_id,
+@@ -1305,6 +1495,30 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
+   std::unique_ptr<tabs::Duplicate::Params> params(
+       tabs::Duplicate::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params.get());
++#if BUILDFLAG(IS_ANDROID)
++  WebContents* source = nullptr;
++  std::string error;
++  int index = -1;
++  if (!GetTabById(params->tab_id, browser_context(),
++                  include_incognito_information(), nullptr, nullptr, &source,
++                  &index, &error))
++    return RespondNow(Error(std::move(error)));
++  auto* model = android_tabs::Find(source, &index, index);
++  if (!model)
++    return RespondNow(Error(tabs_constants::kNoCurrentWindowError));
++  auto copy = source->Clone();
++  if (!copy)
++    return RespondNow(Error(kUnknownErrorDoNotUse));
++  auto weak = copy->GetWeakPtr();
++  if (!TabModelJniBridge::AdoptTabForExtension(model, std::move(copy), true) ||
++      !weak || android_tabs::Find(weak.get(), &index) != model)
++    return RespondNow(Error(kUnknownErrorDoNotUse));
++  if (!has_callback())
++    return RespondNow(NoArguments());
++  return RespondNow(ArgumentList(tabs::Get::Results::Create(
++      *CreateTabObjectHelper(weak.get(), extension(), source_context_type(),
++                             nullptr, index))));
++#else
+   if (!ExtensionTabUtil::IsTabStripEditable())
+     return RespondNow(Error(tabs_constants::kTabStripNotEditableError));
+   int tab_id = params->tab_id;
+@@ -1339,6 +1553,7 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
+   return RespondNow(ArgumentList(tabs::Get::Results::Create(
+       *CreateTabObjectHelper(new_contents, extension(), source_context_type(),
+                              new_tab_strip, new_tab_index))));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction TabsGetFunction::Run() {
+@@ -1350,8 +1565,13 @@ ExtensionFunction::ResponseAction TabsGetFunction::Run() {
+   WebContents* contents = NULL;
+   int tab_index = -1;
+   std::string error;
++#if BUILDFLAG(IS_ANDROID)
++  if (!GetTabById(tab_id, browser_context(), include_incognito_information(),
++                  nullptr, nullptr, &contents, &tab_index, &error)) {
++#else
+   if (!GetTabById(tab_id, browser_context(), include_incognito_information(),
+                   NULL, &tab_strip, &contents, &tab_index, &error)) {
++#endif
+     return RespondNow(Error(std::move(error)));
+   }
+
+@@ -1366,6 +1586,12 @@ ExtensionFunction::ResponseAction TabsGetCurrentFunction::Run() {
+   // Return the caller, if it's a tab. If not the result isn't an error but an
+   // empty tab (hence returning true).
+   WebContents* caller_contents = GetSenderWebContents();
++#if BUILDFLAG(IS_ANDROID)
++  auto* model = android_tabs::Find(caller_contents, nullptr);
++  if (!android_tabs::CanAccess(model, Profile::FromBrowserContext(browser_context()),
++                               include_incognito_information()))
++    return RespondNow(NoArguments());
++#endif
+   if (caller_contents && ExtensionTabUtil::GetTabId(caller_contents) >= 0) {
+     return RespondNow(ArgumentList(tabs::Get::Results::Create(
+         *CreateTabObjectHelper(caller_contents, extension(),
+@@ -1384,6 +1610,29 @@ ExtensionFunction::ResponseAction TabsHighlightFunction::Run() {
+   if (params->highlight_info.window_id.get())
+     window_id = *params->highlight_info.window_id;
+
++#if BUILDFLAG(IS_ANDROID)
++  auto* model = ResolveAndroidWindow(this, window_id);
++  if (!model)
++    return RespondNow(Error(tabs_constants::kNoCurrentWindowError));
++  const auto& tabs = params->highlight_info.tabs;
++  int index = -1;
++  if (tabs.as_integer)
++    index = *tabs.as_integer;
++  else if (tabs.as_integers && tabs.as_integers->size() == 1)
++    index = tabs.as_integers->front();
++  else
++    return RespondNow(Error("Android selects one tab at a time."));
++  auto* contents = android_tabs::At(model, index);
++  if (!contents) {
++    return RespondNow(Error(ErrorUtils::FormatErrorMessage(
++        tabs_constants::kTabIndexNotFoundError, base::NumberToString(index))));
++  }
++  auto weak = contents->GetWeakPtr();
++  model->SetActiveIndex(index);
++  if (!weak || android_tabs::Find(weak.get(), nullptr) != model)
++    return RespondNow(Error(tabs_constants::kNoSelectedTabError));
++  return RespondNow(OneArgument(AndroidWindow(this, model, true)));
++#else
+   Browser* browser = NULL;
+   std::string error;
+   if (!GetBrowserFromWindowID(this, window_id, &browser, &error))
+@@ -1427,8 +1676,10 @@ ExtensionFunction::ResponseAction TabsHighlightFunction::Run() {
+       ExtensionTabUtil::CreateWindowValueForExtension(
+           *browser, extension(), ExtensionTabUtil::kPopulateTabs,
+           source_context_type()))));
++#endif
+ }
+
++#if !BUILDFLAG(IS_ANDROID)
+ bool TabsHighlightFunction::HighlightTab(TabStripModel* tabstrip,
+                                          ui::ListSelectionModel* selection,
+                                          absl::optional<size_t>* active_index,
+@@ -1451,11 +1702,29 @@ bool TabsHighlightFunction::HighlightTab(TabStripModel* tabstrip,
+
+ TabsUpdateFunction::TabsUpdateFunction() : web_contents_(nullptr) {}
+
++#endif
+ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+   std::unique_ptr<tabs::Update::Params> params(
+       tabs::Update::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params.get());
+
++#if BUILDFLAG(IS_ANDROID)
++  std::string error;
++  const auto& props = params->update_properties;
++  if ((props.pinned && *props.pinned) ||
++      (props.auto_discardable && !*props.auto_discardable) ||
++      props.opener_tab_id) {
++    return RespondNow(Error("Unsupported tab property on Android."));
++  }
++  if (params->tab_id && *params->tab_id < 0)
++    return RespondNow(Error(tabs_constants::kNoSelectedTabError));
++  auto* contents = GetTabsAPIDefaultWebContents(
++      this, params->tab_id ? *params->tab_id : -1, &error);
++  if (!contents)
++    return RespondNow(Error(std::move(error)));
++  const int tab_id = ExtensionTabUtil::GetTabId(contents);
++  auto weak = contents->GetWeakPtr();
++#else
+   int tab_id = -1;
+   WebContents* contents = NULL;
+   if (!params->tab_id.get()) {
+@@ -1489,6 +1758,7 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+   if (!ExtensionTabUtil::BrowserSupportsTabs(browser))
+     return RespondNow(Error(tabs_constants::kNoCurrentWindowError));
+
++#endif
+   web_contents_ = contents;
+
+   // TODO(rafaelw): handle setting remaining tab properties:
+@@ -1498,11 +1768,13 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+   // Navigate the tab to a new location if the url is different.
+   if (params->update_properties.url.get()) {
+     std::string updated_url = *params->update_properties.url;
++#if !BUILDFLAG(IS_ANDROID)
+     if (browser->profile()->IsIncognitoProfile() &&
+         !IsURLAllowedInIncognito(GURL(updated_url), browser->profile())) {
+       return RespondNow(Error(ErrorUtils::FormatErrorMessage(
+           tabs_constants::kURLsNotAllowedInIncognitoError, updated_url)));
+     }
++#endif
+     if (!UpdateURL(updated_url, tab_id, &error))
+       return RespondNow(Error(std::move(error)));
+   }
+@@ -1517,6 +1789,19 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+   if (params->update_properties.active.get())
+     active = *params->update_properties.active;
+
++#if BUILDFLAG(IS_ANDROID)
++  int tab_index = -1;
++  TabModel* model = android_tabs::Find(weak.get(), &tab_index);
++  if (!model)
++    return RespondNow(Error(tabs_constants::kNoSelectedTabError));
++  if (active || (props.highlighted && *props.highlighted)) {
++    if (!model->IsActiveModel() || tab_index != model->GetActiveIndex())
++      model->SetActiveIndex(tab_index);
++    if (!weak || !android_tabs::Find(weak.get(), nullptr))
++      return RespondNow(Error(tabs_constants::kNoSelectedTabError));
++  }
++
++#else
+   if (active) {
+     // Bug fix for crbug.com/1197888. Don't let the extension update the tab if
+     // the user is dragging tabs.
+@@ -1554,6 +1839,7 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+     tab_index = tab_strip->GetIndexOfWebContents(contents);
+   }
+
++#endif
+   if (params->update_properties.muted.get() &&
+       !chrome::SetTabAudioMuted(contents, *params->update_properties.muted,
+                                 TabMutedReason::EXTENSION, extension()->id())) {
+@@ -1562,6 +1848,10 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+         base::NumberToString(tab_id))));
+   }
+
++#if BUILDFLAG(IS_ANDROID)
++  if (!weak || weak->IsBeingDestroyed())
++    return RespondNow(Error(tabs_constants::kNoSelectedTabError));
++#else
+   if (params->update_properties.opener_tab_id.get()) {
+     int opener_id = *params->update_properties.opener_tab_id;
+     WebContents* opener_contents = NULL;
+@@ -1594,6 +1884,7 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+         ->SetAutoDiscardable(state);
+   }
+
++#endif
+   return RespondNow(GetResult());
+ }
+
+@@ -1615,8 +1906,19 @@ bool TabsUpdateFunction::UpdateURL(const std::string& url_string,
+     return false;
+   }
+
++#if BUILDFLAG(IS_ANDROID)
++  if (web_contents_->GetBrowserContext()->IsOffTheRecord() &&
++      !url.SchemeIsHTTPOrHTTPS() && !url.IsAboutBlank()) {
++    *error = ErrorUtils::FormatErrorMessage(
++        tabs_constants::kURLsNotAllowedInIncognitoError, url_string);
++    return false;
++  }
++  NavigationController::LoadURLParams load_params(url);
++
++#else
+   NavigationController::LoadURLParams load_params(url);
+
++#endif
+   // Treat extension-initiated navigations as renderer-initiated so that the URL
+   // does not show in the omnibox until it commits.  This avoids URL spoofs
+   // since URLs can be opened on behalf of untrusted content.
+@@ -1710,6 +2012,31 @@ bool TabsMoveFunction::MoveTab(int tab_id,
+                                base::ListValue* tab_values,
+                                int* window_id,
+                                std::string* error) {
++#if BUILDFLAG(IS_ANDROID)
++  WebContents* contents = nullptr;
++  int index = -1;
++  if (!GetTabById(tab_id, browser_context(), include_incognito_information(),
++                  nullptr, nullptr, &contents, &index, error))
++    return false;
++  auto* model = android_tabs::Find(contents, &index, index);
++  if (!model ||
++      (window_id && model != ResolveAndroidWindow(this, *window_id))) {
++    *error = "Moving a tab between Android windows is not supported.";
++    return false;
++  }
++  auto weak = contents->GetWeakPtr();
++  if (!TabModelJniBridge::MoveTabForExtension(model, index, *new_index) ||
++      !weak || android_tabs::Find(weak.get(), new_index) != model) {
++    *error = tabs_constants::kTabStripNotEditableError;
++    return false;
++  }
++  if (has_callback()) {
++    tab_values->Append(base::Value::FromUniquePtrValue(
++        CreateTabObjectHelper(weak.get(), extension(), source_context_type(),
++                              nullptr, *new_index)->ToValue()));
++  }
++
++#else
+   Browser* source_browser = nullptr;
+   TabStripModel* source_tab_strip = nullptr;
+   WebContents* contents = nullptr;
+@@ -1781,6 +2108,7 @@ bool TabsMoveFunction::MoveTab(int tab_id,
+             ->ToValue()));
+   }
+
++#endif
+   // Insert the tabs one after another.
+   *new_index += 1;
+
+@@ -1798,6 +2126,16 @@ ExtensionFunction::ResponseAction TabsReloadFunction::Run() {
+     bypass_cache = *params->reload_properties->bypass_cache;
+   }
+
++#if BUILDFLAG(IS_ANDROID)
++  if (params->tab_id && *params->tab_id < 0)
++    return RespondNow(Error(tabs_constants::kNoSelectedTabError));
++  std::string error;
++  auto* web_contents = GetTabsAPIDefaultWebContents(
++      this, params->tab_id ? *params->tab_id : -1, &error);
++  if (!web_contents)
++    return RespondNow(Error(std::move(error)));
++
++#else
+   content::WebContents* web_contents = NULL;
+
+   // If |tab_id| is specified, look for it. Otherwise default to selected tab
+@@ -1821,6 +2159,7 @@ ExtensionFunction::ResponseAction TabsReloadFunction::Run() {
+     }
+   }
+
++#endif
+   web_contents->GetController().Reload(
+       bypass_cache ? content::ReloadType::BYPASSING_CACHE
+                    : content::ReloadType::NORMAL,
+@@ -1862,6 +2201,12 @@ ExtensionFunction::ResponseAction TabsRemoveFunction::Run() {
+ }
+
+ bool TabsRemoveFunction::RemoveTab(int tab_id, std::string* error) {
++#if BUILDFLAG(IS_ANDROID)
++  WebContents* contents = nullptr;
++  if (!GetTabById(tab_id, browser_context(), include_incognito_information(),
++                  nullptr, nullptr, &contents, nullptr, error))
++    return false;
++#else
+   Browser* browser = NULL;
+   WebContents* contents = NULL;
+   if (!GetTabById(tab_id, browser_context(), include_incognito_information(),
+@@ -1874,6 +2219,7 @@ bool TabsRemoveFunction::RemoveTab(int tab_id, std::string* error) {
+     *error = tabs_constants::kTabStripNotEditableError;
+     return false;
+   }
++#endif
+   // The tab might not immediately close after calling Close() below, so we
+   // should wait until WebContentsDestroyed is called before responding.
+   web_contents_destroyed_observers_.push_back(
+@@ -1931,6 +2277,9 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
+   std::unique_ptr<tabs::Group::Params> params(
+       tabs::Group::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params.get());
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error(tabs_constants::kTabStripDoesNotSupportTabGroupsError));
++#else
+
+   std::string error;
+
+@@ -2036,12 +2385,16 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
+   DCHECK_GT(group_id, 0);
+
+   return RespondNow(OneArgument(base::Value(group_id)));
++#endif
+ }
+
+ ExtensionFunction::ResponseAction TabsUngroupFunction::Run() {
+   std::unique_ptr<tabs::Ungroup::Params> params(
+       tabs::Ungroup::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params.get());
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error(tabs_constants::kTabStripDoesNotSupportTabGroupsError));
++#else
+
+   std::vector<int> tab_ids;
+   if (params->tab_ids.as_integers) {
+@@ -2059,8 +2412,10 @@ ExtensionFunction::ResponseAction TabsUngroupFunction::Run() {
+   }
+
+   return RespondNow(NoArguments());
++#endif
+ }
+
++#if !BUILDFLAG(IS_ANDROID)
+ bool TabsUngroupFunction::UngroupTab(int tab_id, std::string* error) {
+   Browser* browser = nullptr;
+   TabStripModel* tab_strip_model = nullptr;
+@@ -2085,6 +2440,7 @@ bool TabsUngroupFunction::UngroupTab(int tab_id, std::string* error) {
+   return true;
+ }
+
++#endif
+ // static
+ bool TabsCaptureVisibleTabFunction::disable_throttling_for_test_ = false;
+
+@@ -2113,6 +2469,11 @@ bool TabsCaptureVisibleTabFunction::ClientAllowsTransparency() {
+ WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+     int window_id,
+     std::string* error) {
++#if BUILDFLAG(IS_ANDROID)
++  auto* contents = android_tabs::Active(ResolveAndroidWindow(this, window_id));
++  if (contents && contents->GetVisibility() != content::Visibility::VISIBLE)
++    contents = nullptr;
++#else
+   Browser* browser = NULL;
+   if (!GetBrowserFromWindowID(chrome_details_, window_id, &browser, error))
+     return nullptr;
+@@ -2124,6 +2485,7 @@ WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+     return nullptr;
+   }
+   WebContents* contents = tab_strip_model->GetActiveWebContents();
++#endif
+   if (!contents) {
+     *error = "No active web contents to capture";
+     return nullptr;
+@@ -2254,6 +2616,16 @@ ExtensionFunction::ResponseAction TabsDetectLanguageFunction::Run() {
+       tabs::DetectLanguage::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params.get());
+
++#if BUILDFLAG(IS_ANDROID)
++  if (params->tab_id && *params->tab_id < 0)
++    return RespondNow(Error(tabs_constants::kNoSelectedTabError));
++  std::string error;
++  auto* contents = GetTabsAPIDefaultWebContents(
++      this, params->tab_id ? *params->tab_id : -1, &error);
++  if (!contents)
++    return RespondNow(Error(std::move(error)));
++
++#else
+   int tab_id = 0;
+   Browser* browser = NULL;
+   WebContents* contents = NULL;
+@@ -2284,6 +2656,7 @@ ExtensionFunction::ResponseAction TabsDetectLanguageFunction::Run() {
+       return RespondNow(Error(tabs_constants::kNoSelectedTabError));
+   }
+
++#endif
+   if (contents->GetController().NeedsReload()) {
+     // If the tab hasn't been loaded, don't wait for the tab to load.
+     return RespondNow(
+@@ -2385,6 +2758,12 @@ ExecuteCodeFunction::InitResult ExecuteCodeInTabFunction::Init() {
+   // If the tab ID wasn't given then it needs to be converted to the
+   // currently active tab's ID.
+   if (tab_id == -1) {
++#if BUILDFLAG(IS_ANDROID)
++    auto* tab = android_tabs::Active(
++        ResolveAndroidWindow(this, extension_misc::kCurrentWindowId));
++    if (!tab || (tab_id = ExtensionTabUtil::GetTabId(tab)) < 0)
++      return set_init_result_error(tabs_constants::kNoTabInBrowserWindowError);
++#else
+     Browser* browser = chrome_details_.GetCurrentBrowser();
+     // Can happen during shutdown.
+     if (!browser)
+@@ -2393,6 +2772,7 @@ ExecuteCodeFunction::InitResult ExecuteCodeInTabFunction::Init() {
+     // Can happen during shutdown.
+     if (!ExtensionTabUtil::GetDefaultTab(browser, &web_contents, &tab_id))
+       return set_init_result_error(tabs_constants::kNoTabInBrowserWindowError);
++#endif
+   }
+
+   execute_tab_id_ = tab_id;
+@@ -2471,6 +2851,15 @@ bool ExecuteCodeInTabFunction::CanExecuteScriptOnPage(std::string* error) {
+
+ ScriptExecutor* ExecuteCodeInTabFunction::GetScriptExecutor(
+     std::string* error) {
++#if BUILDFLAG(IS_ANDROID)
++  content::WebContents* contents = nullptr;
++  if (!GetTabById(execute_tab_id_, browser_context(),
++                  include_incognito_information(), nullptr, nullptr, &contents,
++                  nullptr, error))
++    return nullptr;
++  auto* helper = TabHelper::FromWebContents(contents);
++  return helper ? helper->script_executor() : nullptr;
++#else
+   Browser* browser = nullptr;
+   content::WebContents* contents = nullptr;
+
+@@ -2483,6 +2872,7 @@ ScriptExecutor* ExecuteCodeInTabFunction::GetScriptExecutor(
+     return nullptr;
+
+   return TabHelper::FromWebContents(contents)->script_executor();
++#endif
+ }
+
+ bool ExecuteCodeInTabFunction::IsWebView() const {
+@@ -2632,6 +3022,9 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+   std::unique_ptr<tabs::Discard::Params> params(
+       tabs::Discard::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error("Android manages tab memory."));
++#else
+
+   WebContents* contents = nullptr;
+   // If |tab_id| is given, find the web_contents respective to it.
+@@ -2665,6 +3058,7 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+                                     tabs_constants::kCannotDiscardTab,
+                                     base::NumberToString(*params->tab_id))
+                               : tabs_constants::kCannotFindTabToDiscard));
++#endif
+ }
+
+ TabsDiscardFunction::TabsDiscardFunction() {}
+diff --git a/chrome/browser/extensions/api/tabs/tabs_event_router.cc b/chrome/browser/extensions/api/tabs/tabs_event_router.cc
+index 040d544..19f1cb5 100644
+--- a/chrome/browser/extensions/api/tabs/tabs_event_router.cc
++++ b/chrome/browser/extensions/api/tabs/tabs_event_router.cc
+@@ -12,6 +12,10 @@
+
+ #include "base/bind.h"
+ #include "base/values.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/android/tab_android.h"
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#endif
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
+ #include "chrome/browser/extensions/api/tabs/tabs_windows_api.h"
+@@ -106,7 +110,8 @@ TabsEventRouter::TabEntry::TabEntry(TabsEventRouter* router,
+       was_muted_(contents->IsAudioMuted()),
+       router_(router) {
+   auto* audible_helper = RecentlyAudibleHelper::FromWebContents(contents);
+-  was_audible_ = audible_helper->WasRecentlyAudible();
++  was_audible_ = audible_helper ? audible_helper->WasRecentlyAudible()
++                                : contents->IsCurrentlyAudible();
+ }
+
+ std::set<std::string> TabsEventRouter::TabEntry::UpdateLoadState() {
+@@ -168,6 +173,113 @@ void TabsEventRouter::TabEntry::WebContentsDestroyed() {
+   router_->UnregisterForTabNotifications(web_contents());
+ }
+
++#if BUILDFLAG(IS_ANDROID)
++void TabsEventRouter::TabEntry::DidStopLoading() {
++  router_->TabUpdated(this, UpdateLoadState());
++}
++
++void TabsEventRouter::TabEntry::OnAudioStateChanged(bool audible) {
++  router_->TabUpdated(this, {});
++}
++
++void TabsEventRouter::TabEntry::DidUpdateAudioMutingState(bool muted) {
++  router_->TabUpdated(this, {});
++}
++
++TabsEventRouter::TabsEventRouter(Profile* profile) : profile_(profile) {
++  DCHECK(!profile->IsOffTheRecord());
++  TabModelList::AddObserver(this);
++  OnTabModelAdded();
++}
++
++TabsEventRouter::~TabsEventRouter() {
++  TabModelList::RemoveObserver(this);
++  for (auto* model : TabModelList::models()) {
++    if (observed_models_.count(model->GetSessionId().id()))
++      model->RemoveObserver(this);
++  }
++  for (const auto& pair : tab_entries_) {
++    auto* contents = pair.second->web_contents();
++    if (contents) {
++      if (auto* zoom = ZoomController::FromWebContents(contents))
++        zoom->RemoveObserver(this);
++    }
++  }
++}
++
++void TabsEventRouter::OnTabModelAdded() {
++  for (auto* model : TabModelList::models()) {
++    // Observe both profiles. EventRouter uses each event's actual browser
++    // context to enforce incognito access for each listener.
++    if (!android_tabs::CanAccess(model, profile_, true) ||
++        !observed_models_.insert(model->GetSessionId().id()).second)
++      continue;
++    model->AddObserver(this);
++    for (int i = 0; i < model->GetTabCount(); ++i) {
++      auto* contents = android_tabs::At(model, i);
++      if (contents && ExtensionTabUtil::GetTabId(contents) >= 0 &&
++          !GetTabEntry(contents))
++        RegisterForTabNotifications(contents);
++    }
++  }
++}
++
++void TabsEventRouter::OnTabModelRemoved() {
++  std::set<int> live;
++  for (auto* model : TabModelList::models()) {
++    int id = model->GetSessionId().id();
++    if (observed_models_.count(id))
++      live.insert(id);
++  }
++  observed_models_.swap(live);
++}
++
++void TabsEventRouter::AndroidTabAdded(TabAndroid* tab) {
++  WebContents* contents = tab ? tab->web_contents() : nullptr;
++  int index = -1;
++  auto* model = android_tabs::Find(contents, &index);
++  if (!model || !observed_models_.count(model->GetSessionId().id()) ||
++      ExtensionTabUtil::GetTabId(contents) < 0 || GetTabEntry(contents))
++    return;
++  TabCreatedAt(contents, index, index == model->GetActiveIndex());
++}
++
++void TabsEventRouter::DidAddTab(TabAndroid* tab, TabModel::TabLaunchType type) {
++  AndroidTabAdded(tab);
++}
++
++void TabsEventRouter::TabClosureUndone(TabAndroid* tab) {
++  AndroidTabAdded(tab);
++}
++
++void TabsEventRouter::DidSelectTab(TabAndroid* tab,
++                                   TabModel::TabSelectionType type) {
++  // A lazily restored tab might first get a WebContents on selection.
++  AndroidTabAdded(tab);
++  auto* contents = tab ? tab->web_contents() : nullptr;
++  if (contents && GetTabEntry(contents))
++    DispatchActiveTabChanged(nullptr, contents);
++}
++
++void TabsEventRouter::DidMoveTab(TabAndroid* tab, int new_index, int old_index) {
++  auto* contents = tab ? tab->web_contents() : nullptr;
++  if (contents && GetTabEntry(contents))
++    DispatchTabMoved(contents, old_index, new_index);
++}
++
++void TabsEventRouter::WillCloseTab(TabAndroid* tab, bool animate) {
++  auto* contents = tab ? tab->web_contents() : nullptr;
++  if (contents && GetTabEntry(contents))
++    DispatchTabClosingAt(nullptr, contents, -1);
++}
++
++void TabsEventRouter::TabRemoved(TabAndroid* tab) {
++  auto* contents = tab ? tab->web_contents() : nullptr;
++  if (contents && GetTabEntry(contents))
++    UnregisterForTabNotifications(contents);
++}
++
++#else
+ TabsEventRouter::TabsEventRouter(Profile* profile)
+     : profile_(profile), browser_tab_strip_tracker_(this, this) {
+   DCHECK(!profile->IsOffTheRecord());
+@@ -274,6 +386,7 @@ void TabsEventRouter::TabGroupedStateChanged(
+   DispatchTabUpdatedEvent(contents, std::move(changed_property_names));
+ }
+
++#endif
+ void TabsEventRouter::OnZoomChanged(
+     const ZoomController::ZoomChangedEventData& data) {
+   DCHECK(data.web_contents);
+@@ -334,6 +447,7 @@ void TabsEventRouter::OnAutoDiscardableStateChange(WebContents* contents,
+   DispatchTabUpdatedEvent(contents, std::move(changed_property_names));
+ }
+
++#if !BUILDFLAG(IS_ANDROID)
+ void TabsEventRouter::DispatchTabInsertedAt(TabStripModel* tab_strip_model,
+                                             WebContents* contents,
+                                             int index,
+@@ -364,6 +478,7 @@ void TabsEventRouter::DispatchTabInsertedAt(TabStripModel* tab_strip_model,
+                 EventRouter::USER_GESTURE_UNKNOWN);
+ }
+
++#endif
+ void TabsEventRouter::DispatchTabClosingAt(TabStripModel* tab_strip_model,
+                                            WebContents* contents,
+                                            int index) {
+@@ -375,8 +490,12 @@ void TabsEventRouter::DispatchTabClosingAt(TabStripModel* tab_strip_model,
+   base::Value::Dict object_args;
+   object_args.Set(tabs_constants::kWindowIdKey,
+                   ExtensionTabUtil::GetWindowIdOfTab(contents));
++#if BUILDFLAG(IS_ANDROID)
++  object_args.Set(tabs_constants::kWindowClosing, false);
++#else
+   object_args.Set(tabs_constants::kWindowClosing,
+                   tab_strip_model->closing_all());
++#endif
+   args.Append(std::move(object_args));
+
+   Profile* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
+@@ -442,6 +561,7 @@ void TabsEventRouter::DispatchActiveTabChanged(WebContents* old_contents,
+       std::move(on_activated_args), EventRouter::USER_GESTURE_UNKNOWN);
+ }
+
++#if !BUILDFLAG(IS_ANDROID)
+ void TabsEventRouter::DispatchTabSelectionChanged(
+     TabStripModel* tab_strip_model,
+     const ui::ListSelectionModel& old_model) {
+@@ -477,6 +597,7 @@ void TabsEventRouter::DispatchTabSelectionChanged(
+                 EventRouter::USER_GESTURE_UNKNOWN);
+ }
+
++#endif
+ void TabsEventRouter::DispatchTabMoved(WebContents* contents,
+                                        int from_index,
+                                        int to_index) {
+@@ -535,7 +656,8 @@ void TabsEventRouter::TabUpdated(TabEntry* entry,
+                                  std::set<std::string> changed_property_names) {
+   auto* audible_helper =
+       RecentlyAudibleHelper::FromWebContents(entry->web_contents());
+-  bool audible = audible_helper->WasRecentlyAudible();
++  bool audible = audible_helper ? audible_helper->WasRecentlyAudible()
++                                : entry->web_contents()->IsCurrentlyAudible();
+   if (entry->SetAudible(audible)) {
+     changed_property_names.insert(tabs_constants::kAudibleKey);
+   }
+@@ -597,22 +719,37 @@ void TabsEventRouter::DispatchTabUpdatedEvent(
+ }
+
+ void TabsEventRouter::RegisterForTabNotifications(WebContents* contents) {
++#if BUILDFLAG(IS_ANDROID)
++  if (auto* driver = favicon::ContentFaviconDriver::FromWebContents(contents))
++    favicon_scoped_observations_.AddObservation(driver);
++  if (auto* zoom = ZoomController::FromWebContents(contents))
++    zoom->AddObserver(this);
++#else
+   favicon_scoped_observations_.AddObservation(
+       favicon::ContentFaviconDriver::FromWebContents(contents));
+
+   ZoomController::FromWebContents(contents)->AddObserver(this);
+
++#endif
+   int tab_id = ExtensionTabUtil::GetTabId(contents);
+   DCHECK(tab_entries_.find(tab_id) == tab_entries_.end());
+   tab_entries_[tab_id] = std::make_unique<TabEntry>(this, contents);
+ }
+
+ void TabsEventRouter::UnregisterForTabNotifications(WebContents* contents) {
++#if BUILDFLAG(IS_ANDROID)
++  auto* driver = favicon::ContentFaviconDriver::FromWebContents(contents);
++  if (driver && favicon_scoped_observations_.IsObservingSource(driver))
++    favicon_scoped_observations_.RemoveObservation(driver);
++  if (auto* zoom = ZoomController::FromWebContents(contents))
++    zoom->RemoveObserver(this);
++#else
+   favicon_scoped_observations_.RemoveObservation(
+       favicon::ContentFaviconDriver::FromWebContents(contents));
+
+   ZoomController::FromWebContents(contents)->RemoveObserver(this);
+
++#endif
+   int tab_id = ExtensionTabUtil::GetTabId(contents);
+   int removed_count = tab_entries_.erase(tab_id);
+   DCHECK_GT(removed_count, 0);
+diff --git a/chrome/browser/extensions/api/tabs/tabs_event_router.h b/chrome/browser/extensions/api/tabs/tabs_event_router.h
+index 6247466..9af34df 100644
+--- a/chrome/browser/extensions/api/tabs/tabs_event_router.h
++++ b/chrome/browser/extensions/api/tabs/tabs_event_router.h
+@@ -10,11 +10,17 @@
+ #include <string>
+
+ #include "base/memory/raw_ptr.h"
++
++#include "build/build_config.h"
+ #include "base/scoped_multi_source_observation.h"
+ #include "base/scoped_observation.h"
+ #include "chrome/browser/extensions/api/tabs/tabs_api.h"
+ #include "chrome/browser/resource_coordinator/tab_lifecycle_observer.h"
+ #include "chrome/browser/resource_coordinator/tab_manager.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/ui/android/tab_model/tab_model_list_observer.h"
++#include "chrome/browser/ui/android/tab_model/tab_model_observer.h"
++#endif
+ #include "chrome/browser/ui/browser_list_observer.h"
+ #include "chrome/browser/ui/browser_tab_strip_tracker.h"
+ #include "chrome/browser/ui/browser_tab_strip_tracker_delegate.h"
+@@ -35,9 +41,13 @@ namespace extensions {
+ // extension process renderers.
+ // TabsEventRouter will only route events from windows/tabs within a profile to
+ // extension processes in the same profile.
++#if BUILDFLAG(IS_ANDROID)
++class TabsEventRouter : public TabModelListObserver, public TabModelObserver,
++#else
+ class TabsEventRouter : public TabStripModelObserver,
+                         public BrowserTabStripTrackerDelegate,
+                         public BrowserListObserver,
++#endif
+                         public favicon::FaviconDriverObserver,
+                         public zoom::ZoomObserver,
+                         public resource_coordinator::TabLifecycleObserver {
+@@ -49,6 +59,17 @@ class TabsEventRouter : public TabStripModelObserver,
+
+   ~TabsEventRouter() override;
+
++#if BUILDFLAG(IS_ANDROID)
++  void OnTabModelAdded() override;
++  void OnTabModelRemoved() override;
++  void DidAddTab(TabAndroid* tab, TabModel::TabLaunchType type) override;
++  void DidSelectTab(TabAndroid* tab, TabModel::TabSelectionType type) override;
++  void DidMoveTab(TabAndroid* tab, int new_index, int old_index) override;
++  void WillCloseTab(TabAndroid* tab, bool animate) override;
++  void TabClosureUndone(TabAndroid* tab) override;
++  void TabRemoved(TabAndroid* tab) override;
++
++#else
+   // BrowserTabStripTrackerDelegate:
+   bool ShouldTrackBrowser(Browser* browser) override;
+
+@@ -71,6 +92,7 @@ class TabsEventRouter : public TabStripModelObserver,
+                               content::WebContents* contents,
+                               int index) override;
+
++#endif
+   // ZoomObserver:
+   void OnZoomChanged(
+       const zoom::ZoomController::ZoomChangedEventData& data) override;
+@@ -180,6 +202,11 @@ class TabsEventRouter : public TabStripModelObserver,
+     void NavigationEntryCommitted(
+         const content::LoadCommittedDetails& load_details) override;
+     void TitleWasSet(content::NavigationEntry* entry) override;
++#if BUILDFLAG(IS_ANDROID)
++    void DidStopLoading() override;
++    void OnAudioStateChanged(bool audible) override;
++    void DidUpdateAudioMutingState(bool muted) override;
++#endif
+     void WebContentsDestroyed() override;
+
+    private:
+@@ -213,11 +240,17 @@ class TabsEventRouter : public TabStripModelObserver,
+                                      favicon::FaviconDriverObserver>
+       favicon_scoped_observations_{this};
+
++#if BUILDFLAG(IS_ANDROID)
++  // Session IDs remain usable when a model notifies us from its destructor.
++  std::set<int> observed_models_;
++  void AndroidTabAdded(TabAndroid* tab);
++#else
+   BrowserTabStripTracker browser_tab_strip_tracker_;
+
+   base::ScopedObservation<resource_coordinator::TabManager,
+                           resource_coordinator::TabLifecycleObserver>
+       tab_manager_scoped_observation_{this};
++#endif
+ };
+
+ }  // namespace extensions
+diff --git a/chrome/browser/extensions/browser_context_keyed_service_factories.cc b/chrome/browser/extensions/browser_context_keyed_service_factories.cc
+index e96ffca..18fb3ac 100644
+--- a/chrome/browser/extensions/browser_context_keyed_service_factories.cc
++++ b/chrome/browser/extensions/browser_context_keyed_service_factories.cc
+@@ -129,7 +129,9 @@ void EnsureBrowserContextKeyedServiceFactoriesBuilt() {
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   extensions::SystemIndicatorManagerFactory::GetInstance();
+ #endif
++#if !BUILDFLAG(IS_ANDROID)
+   extensions::TabGroupsEventRouterFactory::GetInstance();
++#endif
+   extensions::TabCaptureRegistry::GetFactoryInstance();
+   extensions::TabsWindowsAPI::GetFactoryInstance();
+ #if BUILDFLAG(IS_CHROMEOS_ASH)
+diff --git a/chrome/browser/extensions/extension_tab_util.cc b/chrome/browser/extensions/extension_tab_util.cc
+index 48748ca..d211512 100644
+--- a/chrome/browser/extensions/extension_tab_util.cc
++++ b/chrome/browser/extensions/extension_tab_util.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/extensions/extension_tab_util.h"
+
++#include "build/build_config.h"
++
+ #include <stddef.h>
+
+ #include <algorithm>
+@@ -21,6 +23,10 @@
+ #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
+ #include "chrome/browser/extensions/browser_extension_window_controller.h"
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/ui/android/tab_model/tab_model_jni_bridge.h"
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#endif
+ #include "chrome/browser/extensions/tab_helper.h"
+ #include "chrome/browser/platform_util.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -95,9 +101,11 @@ Browser* CreateAndShowBrowser(Profile* profile,
+ // take care of setting the id to TAB_ID_NONE if necessary (for
+ // example with devtools).
+ int GetTabIdForExtensions(const WebContents* web_contents) {
++#if !BUILDFLAG(IS_ANDROID)
+   Browser* browser = chrome::FindBrowserWithWebContents(web_contents);
+   if (browser && !ExtensionTabUtil::BrowserSupportsTabs(browser))
+     return -1;
++#endif
+   return sessions::SessionTabHelper::IdForTab(web_contents).id();
+ }
+
+@@ -175,6 +183,42 @@ base::DictionaryValue* ExtensionTabUtil::OpenTab(ExtensionFunction* function,
+                                                  const OpenTabParams& params,
+                                                  bool user_gesture,
+                                                  std::string* error) {
++#if BUILDFLAG(IS_ANDROID)
++  auto* profile = Profile::FromBrowserContext(function->browser_context());
++  std::string ignored_error;
++  if (!error)
++    error = &ignored_error;
++  bool include_incognito = function->include_incognito_information();
++  auto* model = !params.window_id ||
++                        *params.window_id == extension_misc::kCurrentWindowId
++                    ? android_tabs::Current(profile, include_incognito,
++                                            function->GetSenderWebContents())
++                    : android_tabs::ById(profile, include_incognito,
++                                         *params.window_id);
++  if (!model || !function->extension()) {
++    *error = tabs_constants::kNoCurrentWindowError;
++    return nullptr;
++  }
++  if (params.pinned && *params.pinned) {
++    *error = "Tab pinning is not supported on Android.";
++    return nullptr;
++  }
++  int parent_index = model->GetActiveIndex();
++  if (params.opener_tab_id) {
++    WebContents* opener = nullptr;
++    if (!GetTabById(*params.opener_tab_id, profile, include_incognito,
++                    nullptr, nullptr, &opener, &parent_index) ||
++        android_tabs::At(model, parent_index) != opener) {
++      *error = "Tab opener must be in the same window as the new tab.";
++      return nullptr;
++    }
++  }
++  if (!android_tabs::At(model, parent_index)) {
++    *error = tabs_constants::kNoSelectedTabError;
++    return nullptr;
++  }
++
++#else
+   ChromeExtensionFunctionDetails chrome_details(function);
+   Profile* profile = Profile::FromBrowserContext(function->browser_context());
+   // windowId defaults to "current" window.
+@@ -223,6 +267,7 @@ base::DictionaryValue* ExtensionTabUtil::OpenTab(ExtensionFunction* function,
+   // -title
+   // -favIconUrl
+
++#endif
+   GURL url;
+   if (params.url.get()) {
+     if (!ExtensionTabUtil::PrepareURLForNavigation(
+@@ -241,6 +286,31 @@ base::DictionaryValue* ExtensionTabUtil::OpenTab(ExtensionFunction* function,
+
+   // Default to not pinning the tab. Setting the 'pinned' property to true
+   // will override this default.
++#if BUILDFLAG(IS_ANDROID)
++  // Extension-provided targets use renderer navigation with the actual
++  // initiator. Never pass them through the privileged DevTools URL launcher.
++  if (params.url && !url.SchemeIsHTTPOrHTTPS() && !url.IsAboutBlank() &&
++      !(url.SchemeIs(kExtensionScheme) &&
++        url.host() == function->extension()->id() &&
++        (!model->IsOffTheRecord() ||
++         IncognitoInfo::IsSplitMode(function->extension())))) {
++    *error = "Unsupported extension tab URL on Android.";
++    return nullptr;
++  }
++  auto* created = TabModelJniBridge::CreateTabForExtension(
++      model, parent_index, url, function->extension()->origin(), active,
++      !!params.opener_tab_id, params.index ? *params.index : -1);
++  int index = -1;
++  if (!created || android_tabs::Find(created, &index) != model) {
++    *error = "Unable to open the requested Android tab.";
++    return nullptr;
++  }
++  auto scrub = GetScrubTabBehavior(function->extension(),
++                                   function->source_context_type(), created);
++  return CreateTabObject(created, scrub, function->extension(), nullptr, index)
++      ->ToValue()
++      .release();
++#else
+   bool pinned = false;
+   if (params.pinned.get())
+     pinned = *params.pinned;
+@@ -325,6 +395,7 @@ base::DictionaryValue* ExtensionTabUtil::OpenTab(ExtensionFunction* function,
+              function->extension(), tab_strip, new_index)
+       ->ToValue()
+       .release();
++#endif
+ }
+
+ Browser* ExtensionTabUtil::GetBrowserFromWindowID(
+@@ -390,8 +461,13 @@ int ExtensionTabUtil::GetTabId(const WebContents* web_contents) {
+ }
+
+ int ExtensionTabUtil::GetWindowIdOfTab(const WebContents* web_contents) {
++#if BUILDFLAG(IS_ANDROID)
++  auto* model = android_tabs::Find(web_contents, nullptr);
++  return model ? model->GetSessionId().id() : extension_misc::kUnknownWindowId;
++#else
+   return sessions::SessionTabHelper::IdForWindowContainingTab(web_contents)
+       .id();
++#endif
+ }
+
+ // static
+@@ -415,13 +491,29 @@ std::unique_ptr<api::tabs::Tab> ExtensionTabUtil::CreateTabObject(
+     const Extension* extension,
+     TabStripModel* tab_strip,
+     int tab_index) {
++#if BUILDFLAG(IS_ANDROID)
++  auto* model = android_tabs::Find(contents, &tab_index, tab_index);
++#else
+   if (!tab_strip)
+     ExtensionTabUtil::GetTabStripModel(contents, &tab_strip, &tab_index);
++#endif
+   auto tab_object = std::make_unique<api::tabs::Tab>();
+   tab_object->id = std::make_unique<int>(GetTabIdForExtensions(contents));
+   tab_object->index = tab_index;
++#if BUILDFLAG(IS_ANDROID)
++  tab_object->window_id =
++      model ? model->GetSessionId().id() : extension_misc::kUnknownWindowId;
++#else
+   tab_object->window_id = GetWindowIdOfTab(contents);
++#endif
+   tab_object->status = GetLoadingStatus(contents);
++#if BUILDFLAG(IS_ANDROID)
++  tab_object->active = model && tab_index == model->GetActiveIndex();
++  tab_object->selected = tab_object->active;
++  tab_object->highlighted = tab_object->active;
++  tab_object->pinned = false;
++  tab_object->group_id = -1;
++#else
+   tab_object->active = tab_strip && tab_index == tab_strip->active_index();
+   tab_object->selected = tab_strip && tab_index == tab_strip->active_index();
+   tab_object->highlighted = tab_strip && tab_strip->IsTabSelected(tab_index);
+@@ -434,6 +526,7 @@ std::unique_ptr<api::tabs::Tab> ExtensionTabUtil::CreateTabObject(
+     if (group.has_value())
+       tab_object->group_id = tab_groups_util::GetGroupId(group.value());
+   }
++#endif
+
+   auto* audible_helper = RecentlyAudibleHelper::FromWebContents(contents);
+   bool audible = false;
+@@ -447,6 +540,11 @@ std::unique_ptr<api::tabs::Tab> ExtensionTabUtil::CreateTabObject(
+     audible = contents->IsCurrentlyAudible();
+   }
+   tab_object->audible = std::make_unique<bool>(audible);
++#if BUILDFLAG(IS_ANDROID)
++  tab_object->discarded = tab_object->status == api::tabs::TAB_STATUS_UNLOADED &&
++                          contents->WasDiscarded();
++  tab_object->auto_discardable = true;
++#else
+   auto* tab_lifecycle_unit_external =
+       resource_coordinator::TabLifecycleUnitExternal::FromWebContents(contents);
+
+@@ -460,6 +558,7 @@ std::unique_ptr<api::tabs::Tab> ExtensionTabUtil::CreateTabObject(
+   tab_object->auto_discardable =
+       !tab_lifecycle_unit_external ||
+       tab_lifecycle_unit_external->IsAutoDiscardable();
++#endif
+
+   tab_object->muted_info = CreateMutedInfo(contents);
+   tab_object->incognito = contents->GetBrowserContext()->IsOffTheRecord();
+@@ -483,6 +582,7 @@ std::unique_ptr<api::tabs::Tab> ExtensionTabUtil::CreateTabObject(
+     tab_object->fav_icon_url =
+         std::make_unique<std::string>(visible_entry->GetFavicon().url.spec());
+   }
++#if !BUILDFLAG(IS_ANDROID)
+   if (tab_strip) {
+     WebContents* opener = tab_strip->GetOpenerOfWebContentsAt(tab_index);
+     if (opener) {
+@@ -490,6 +590,7 @@ std::unique_ptr<api::tabs::Tab> ExtensionTabUtil::CreateTabObject(
+           std::make_unique<int>(GetTabIdForExtensions(opener));
+     }
+   }
++#endif
+
+   ScrubTabForExtension(extension, contents, tab_object.get(),
+                        scrub_tab_behavior);
+@@ -710,6 +811,25 @@ bool ExtensionTabUtil::GetTabById(int tab_id,
+   if (tab_id == api::tabs::TAB_ID_NONE)
+     return false;
+   Profile* profile = Profile::FromBrowserContext(browser_context);
++#if BUILDFLAG(IS_ANDROID)
++  // Desktop Browser / TabStripModel outputs cannot describe an Android tab.
++  if (browser || tab_strip)
++    return false;
++  for (auto* model : TabModelList::models()) {
++    if (!android_tabs::CanAccess(model, profile, include_incognito))
++      continue;
++    for (int i = 0; i < model->GetTabCount(); ++i) {
++      auto* tab = android_tabs::At(model, i);
++      if (!tab || GetTabId(tab) != tab_id)
++        continue;
++      if (contents)
++        *contents = tab;
++      if (tab_index)
++        *tab_index = i;
++      return true;
++    }
++  }
++#else
+   Profile* incognito_profile =
+       include_incognito
+           ? profile->GetPrimaryOTRProfile(/*create_if_needed=*/false)
+@@ -735,6 +855,7 @@ bool ExtensionTabUtil::GetTabById(int tab_id,
+       }
+     }
+   }
++#endif
+   return false;
+ }
+
+@@ -755,6 +876,15 @@ ExtensionTabUtil::GetAllActiveWebContentsForContext(
+   std::vector<content::WebContents*> active_contents;
+
+   Profile* profile = Profile::FromBrowserContext(browser_context);
++#if BUILDFLAG(IS_ANDROID)
++  for (auto* model : TabModelList::models()) {
++    if (android_tabs::CanAccess(model, profile, include_incognito) &&
++        model->IsActiveModel()) {
++      if (auto* tab = android_tabs::Active(model))
++        active_contents.push_back(tab);
++    }
++  }
++#else
+   Profile* incognito_profile =
+       include_incognito
+           ? profile->GetPrimaryOTRProfile(/*create_if_needed=*/false)
+@@ -767,6 +897,7 @@ ExtensionTabUtil::GetAllActiveWebContentsForContext(
+       active_contents.push_back(target_tab_strip->GetActiveWebContents());
+     }
+   }
++#endif
+
+   return active_contents;
+ }
+@@ -877,6 +1008,17 @@ void ExtensionTabUtil::CreateTab(std::unique_ptr<WebContents> web_contents,
+                                  bool user_gesture) {
+   Profile* profile =
+       Profile::FromBrowserContext(web_contents->GetBrowserContext());
++#if BUILDFLAG(IS_ANDROID)
++  if (disposition != WindowOpenDisposition::NEW_FOREGROUND_TAB &&
++      disposition != WindowOpenDisposition::NEW_BACKGROUND_TAB &&
++      disposition != WindowOpenDisposition::NEW_POPUP &&
++      disposition != WindowOpenDisposition::NEW_WINDOW)
++    return;
++  auto* model = android_tabs::Current(profile, false, nullptr);
++  TabModelJniBridge::AdoptTabForExtension(
++      model, std::move(web_contents),
++      disposition != WindowOpenDisposition::NEW_BACKGROUND_TAB);
++#else
+   Browser* browser = chrome::FindTabbedBrowser(profile, false);
+   const bool browser_created = !browser;
+   if (!browser)
+@@ -903,22 +1045,42 @@ void ExtensionTabUtil::CreateTab(std::unique_ptr<WebContents> web_contents,
+   // Close the browser if Navigate created a new one.
+   if (browser_created && (browser != params.browser))
+     browser->window()->Close();
++#endif
+ }
+
+ // static
+ void ExtensionTabUtil::ForEachTab(
+     base::RepeatingCallback<void(WebContents*)> callback) {
++#if BUILDFLAG(IS_ANDROID)
++  // A callback may close tabs, so snapshot weak references before dispatch.
++  std::vector<base::WeakPtr<WebContents>> tabs;
++  for (auto* model : TabModelList::models()) {
++    if (model->activity_type() != chrome::android::ActivityType::kTabbed)
++      continue;
++    for (int i = 0; i < model->GetTabCount(); ++i) {
++      if (auto* tab = android_tabs::At(model, i))
++        tabs.push_back(tab->GetWeakPtr());
++    }
++  }
++  for (const auto& tab : tabs) {
++    if (tab && !tab->IsBeingDestroyed())
++      callback.Run(tab.get());
++  }
++#else
+   for (auto* web_contents : AllTabContentses())
+     callback.Run(web_contents);
++#endif
+ }
+
+ // static
+ WindowController* ExtensionTabUtil::GetWindowControllerOfTab(
+     const WebContents* web_contents) {
++#if !BUILDFLAG(IS_ANDROID)
+   Browser* browser = chrome::FindBrowserWithWebContents(web_contents);
+   if (browser != nullptr)
+     return browser->extension_window_controller();
+
++#endif
+   return nullptr;
+ }
+
+@@ -933,12 +1095,33 @@ bool ExtensionTabUtil::OpenOptionsPageFromAPI(
+   // mode extension, this API could only be called from a regular profile, since
+   // that's the only place it's running.
+   DCHECK(!profile->IsOffTheRecord() || IncognitoInfo::IsSplitMode(extension));
++#if BUILDFLAG(IS_ANDROID)
++  if (profile->IsOffTheRecord() && !IncognitoInfo::IsSplitMode(extension))
++    return false;
++  auto* model = android_tabs::Current(profile, false, nullptr);
++  if (!model)
++    return false;
++  const auto& url = OptionsPageInfo::GetOptionsPage(extension);
++  if (!url.SchemeIs(kExtensionScheme) || url.host() != extension->id())
++    return false;
++  for (int i = 0; i < model->GetTabCount(); ++i) {
++    auto* tab = android_tabs::At(model, i);
++    if (tab && tab->GetLastCommittedURL() == url) {
++      model->SetActiveIndex(i);
++      return true;
++    }
++  }
++  return TabModelJniBridge::CreateTabForExtension(
++      model, model->GetActiveIndex(), url, extension->origin(),
++      /*active=*/true, /*with_opener=*/false, /*index=*/-1) != nullptr;
++#else
+   Browser* browser = chrome::FindBrowserWithProfile(profile);
+   if (!browser)
+     browser = CreateBrowser(profile, true);
+   if (!browser)
+     return false;
+   return extensions::ExtensionTabUtil::OpenOptionsPage(extension, browser);
++#endif
+ }
+
+ bool ExtensionTabUtil::OpenOptionsPage(const Extension* extension,
+@@ -946,6 +1129,9 @@ bool ExtensionTabUtil::OpenOptionsPage(const Extension* extension,
+   if (!OptionsPageInfo::HasOptionsPage(extension))
+     return false;
+
++#if BUILDFLAG(IS_ANDROID)
++  return browser && OpenOptionsPageFromAPI(extension, browser->profile());
++#else
+   // Force the options page to open in non-OTR window if the extension is not
+   // running in split mode, because it won't be able to save settings from OTR.
+   // This version of OpenOptionsPage() can be called from an OTR window via e.g.
+@@ -986,6 +1172,7 @@ bool ExtensionTabUtil::OpenOptionsPage(const Extension* extension,
+   params.url = url_to_navigate;
+   ShowSingletonTabOverwritingNTP(browser, &params);
+   return true;
++#endif
+ }
+
+ // static
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 7987d93..ce24037 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -5362,6 +5362,7 @@ static_library("ui") {
+       "global_error/global_error_service.cc",
+       "global_error/global_error_service_factory.cc",
+       "tabs/tab_strip_model_observer.cc",
++      "tabs/tab_utils.cc",
+       "webui/extensions/extensions_internals_source.cc",
+     ]
+   }
+diff --git a/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.cc b/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.cc
+index 0f547f3..d074d44 100644
+--- a/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.cc
++++ b/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.cc
+@@ -175,6 +175,50 @@ WebContents* TabModelJniBridge::CreateNewTabForDevTools(
+   return tab->web_contents();
+ }
+
++// static
++WebContents* TabModelJniBridge::CreateTabForExtension(
++    TabModel* model,
++    int parent_index,
++    const GURL& url,
++    const url::Origin& initiator,
++    bool active,
++    bool with_opener,
++    int index) {
++  JNIEnv* env = AttachCurrentThread();
++  auto target = model->GetJavaObject();
++  if (target.is_null())
++    return nullptr;
++  auto result = Java_TabModelJniBridge_createTabForExtension(
++      env, target, parent_index, url::GURLAndroid::FromNativeGURL(env, url),
++      initiator.CreateJavaObject(), active, with_opener, index);
++  auto* tab = result.is_null() ? nullptr : TabAndroid::GetNativeTab(env, result);
++  return tab ? tab->web_contents() : nullptr;
++}
++
++// static
++bool TabModelJniBridge::AdoptTabForExtension(
++    TabModel* model,
++    std::unique_ptr<WebContents> contents,
++    bool active) {
++  if (!model || !contents || model->GetProfile() != contents->GetBrowserContext())
++    return false;
++  auto target = model->GetJavaObject();
++  if (target.is_null() || !Java_TabModelJniBridge_adoptTabForExtension(
++                              AttachCurrentThread(), target,
++                              contents->GetJavaWebContents(), active))
++    return false;
++  // TabAndroid now owns the contents. A refused tab stays with the caller.
++  contents.release();
++  return true;
++}
++
++// static
++bool TabModelJniBridge::MoveTabForExtension(TabModel* model, int from, int to) {
++  auto target = model->GetJavaObject();
++  return !target.is_null() && Java_TabModelJniBridge_moveTabForExtension(
++                                  AttachCurrentThread(), target, from, to);
++}
++
+ bool TabModelJniBridge::IsSessionRestoreInProgress() const {
+   JNIEnv* env = AttachCurrentThread();
+   return Java_TabModelJniBridge_isSessionRestoreInProgress(
+diff --git a/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.h b/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.h
+index 8301273..e79a937 100644
+--- a/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.h
++++ b/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.h
+@@ -13,6 +13,10 @@
+ #include "chrome/browser/flags/android/chrome_session_state.h"
+ #include "chrome/browser/ui/android/tab_model/tab_model.h"
+
++namespace url {
++class Origin;
++}
++
+ class TabAndroid;
+ class TabModelObserverJniBridge;
+
+@@ -61,6 +65,21 @@ class TabModelJniBridge : public TabModel {
+
+   content::WebContents* CreateNewTabForDevTools(const GURL& url) override;
+
++  // Extension callers resolve and authorize the target model before entry.
++  static content::WebContents* CreateTabForExtension(
++      TabModel* model,
++      int parent_index,
++      const GURL& url,
++      const url::Origin& initiator,
++      bool active,
++      bool with_opener,
++      int index);
++  static bool AdoptTabForExtension(
++      TabModel* model,
++      std::unique_ptr<content::WebContents> contents,
++      bool active);
++  static bool MoveTabForExtension(TabModel* model, int from, int to);
++
+   // Return true if we are currently restoring sessions asynchronously.
+   bool IsSessionRestoreInProgress() const override;
+
+diff --git a/chrome/browser/ui/tabs/tab_utils.cc b/chrome/browser/ui/tabs/tab_utils.cc
+index 5cb4ebe..c6bdc35 100644
+--- a/chrome/browser/ui/tabs/tab_utils.cc
++++ b/chrome/browser/ui/tabs/tab_utils.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/ui/tabs/tab_utils.h"
+
++#include "build/build_config.h"
++
+ #include <utility>
+
+ #include "base/feature_list.h"
+@@ -19,12 +21,14 @@
+ #include "chrome/browser/vr/vr_tab_helper.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/content_settings/core/browser/host_content_settings_map.h"
++#include "content/public/browser/web_contents.h"
+ #include "content/public/common/content_features.h"
+ #include "content/public/common/url_constants.h"
+ #include "ui/base/l10n/l10n_util.h"
+
+ namespace chrome {
+
++#if !BUILDFLAG(IS_ANDROID)
+ std::vector<TabAlertState> GetTabAlertStatesForContents(
+     content::WebContents* contents) {
+   std::vector<TabAlertState> states;
+@@ -134,6 +138,7 @@ std::u16string GetTabAlertStateText(const TabAlertState alert_state) {
+   return std::u16string();
+ }
+
++#endif
+ TabMutedReason GetTabAudioMutedReason(content::WebContents* contents) {
+   LastMuteMetadata::CreateForWebContents(contents);  // Ensures metadata exists.
+   LastMuteMetadata* const metadata =
+@@ -164,6 +169,7 @@ bool SetTabAudioMuted(content::WebContents* contents,
+   return true;
+ }
+
++#if !BUILDFLAG(IS_ANDROID)
+ bool IsSiteMuted(const TabStripModel& tab_strip, const int index) {
+   content::WebContents* web_contents = tab_strip.GetWebContentsAt(index);
+
+@@ -224,6 +230,7 @@ TabWebFeedFollowState GetAggregatedFollowStateOfAllSites(
+                       : TabWebFeedFollowState::kNotFollowed;
+ }
+
++#endif
+ }  // namespace chrome
+
+ LastMuteMetadata::LastMuteMetadata(content::WebContents* contents)
