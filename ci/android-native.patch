@@ -1,0 +1,588 @@
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index 2ecdd7c..e306ce8 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -311,6 +311,12 @@ are declared in tools/grit/grit_rule.gni.
+         <part file="shared_settings_strings.grdp"/>
+       </if>
+
++      <if expr="is_android and enable_extensions">
++        <message name="IDS_SETTINGS_PASSWORDS_JUST_NOW" desc="Label shown when a compromised credential was found less than a minute ago">
++          Just now
++        </message>
++      </if>
++
+       <!-- MD Extensions specific strings -->
+       <if expr="enable_extensions">
+         <part file="extensions_strings.grdp" />
+@@ -6062,8 +6068,8 @@ Keep your key file in a safe place. You will need it to create new versions of y
+         Add
+       </message>
+
+-      <!-- about:system strings -->
+-      <if expr="not is_android">
++      <!-- about:system strings are also used by the extension feedback API. -->
++      <if expr="not is_android or enable_extensions">
+         <message name="IDS_ABOUT_SYS_TITLE" desc="about:system page title">
+           About System
+         </message>
+@@ -8768,6 +8774,8 @@ Check your passwords anytime in <ph name="GOOGLE_PASSWORD_MANAGER">$1<ex>Google
+         <message name="IDS_CONTROLLED_SETTING_CHILD_RESTRICTION" desc="Text displayed in the controlled settings bubble when a setting's value is pre-set because the user is a child.">
+           This setting can't be changed by a child user.
+         </message>
++      </if>
++      <if expr="not is_android or enable_extensions">
+         <!-- Extension install location strings -->
+         <message name="IDS_EXTENSIONS_INSTALL_LOCATION_UNKNOWN" desc="The text explaining the the installation location is unknown.">
+           Not from Chrome Web Store.
+@@ -8801,6 +8809,8 @@ Check your passwords anytime in <ph name="GOOGLE_PASSWORD_MANAGER">$1<ex>Google
+            This extension is not trusted by Enhanced Safe Browsing.
+         </message>
+
++      </if>
++      <if expr="not is_android">
+         <!-- Reset Profile Settings strings -->
+         <message name="IDS_RESET_PROFILE_SETTINGS_EXPLANATION" desc="A label describing the consequences of the 'reset profile settings' feature">
+           This will reset your startup page, new tab page, search engine, and pinned tabs. It will also disable all extensions and clear temporary data like cookies. Your bookmarks, history and saved passwords will not be cleared.
+@@ -11991,7 +12001,7 @@ Please help our engineers fix this problem. Tell us what happened right before y
+     </if>
+
+     <!-- File Handling launch prompt -->
+-    <if expr="not is_android">
++    <if expr="not is_android or enable_extensions">
+       <message name="IDS_WEB_APP_FILE_HANDLING_LIST_SEPARATOR" desc="Text/punctuation that separates items in a lists. For example, this is used in a list of files, such as 'todo_list.txt, shopping_list.txt', and file types/extensions, such as '.txt, .csv.'" meaning="List separator for files.">
+          , '''
+       </message>
+diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
+index 6e12a92..bbf1a9f 100644
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -727,6 +727,13 @@ static_library("extensions") {
+     "window_controller_list_observer.h",
+   ]
+
++  if (is_android) {
++    sources -= [
++      "api/processes/processes_api.cc",
++      "api/processes/processes_api.h",
++    ]
++  }
++
+   configs += [
+     "//build/config:precompiled_headers",
+     "//build/config/compiler:wexit_time_destructors",
+diff --git a/chrome/browser/extensions/api/autofill_private/autofill_private_api.cc b/chrome/browser/extensions/api/autofill_private/autofill_private_api.cc
+index dcd13db..0d4d187 100644
+--- a/chrome/browser/extensions/api/autofill_private/autofill_private_api.cc
++++ b/chrome/browser/extensions/api/autofill_private/autofill_private_api.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/extensions/api/autofill_private/autofill_private_api.h"
+
++#include "build/build_config.h"
++
+ #include <stddef.h>
+ #include <memory>
+ #include <utility>
+@@ -522,6 +524,9 @@ AutofillPrivateGetCreditCardListFunction::Run() {
+
+ ExtensionFunction::ResponseAction
+ AutofillPrivateMigrateCreditCardsFunction::Run() {
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error(kErrorDataUnavailable));
++#else
+   autofill::PersonalDataManager* personal_data =
+       autofill::PersonalDataManagerFactory::GetForProfile(
+           Profile::FromBrowserContext(browser_context()));
+@@ -555,6 +560,7 @@ AutofillPrivateMigrateCreditCardsFunction::Run() {
+   local_card_migration_manager->AttemptToOfferLocalCardMigration(
+       /*is_from_settings_page=*/true);
+   return RespondNow(NoArguments());
++#endif
+ }
+
+ ////////////////////////////////////////////////////////////////////////////////
+diff --git a/chrome/browser/extensions/api/debugger/debugger_api.cc b/chrome/browser/extensions/api/debugger/debugger_api.cc
+index 4b303f2..f6ddb17 100644
+--- a/chrome/browser/extensions/api/debugger/debugger_api.cc
++++ b/chrome/browser/extensions/api/debugger/debugger_api.cc
+@@ -25,7 +25,6 @@
+ #include "base/strings/string_number_conversions.h"
+ #include "base/values.h"
+ #include "chrome/browser/chrome_notification_types.h"
+-#include "chrome/browser/devtools/chrome_devtools_manager_delegate.h"
+ #include "chrome/browser/extensions/api/debugger/debugger_api_constants.h"
+ #include "chrome/browser/extensions/api/debugger/extension_dev_tools_infobar_delegate.h"
+ #include "chrome/browser/extensions/extension_service.h"
+@@ -796,7 +795,7 @@ base::Value::Dict SerializeTarget(scoped_refptr<DevToolsAgentHost> host) {
+         extensions::ExtensionTabUtil::GetTabId(host->GetWebContents());
+     dictionary.Set(kTargetTabIdField, tab_id);
+     target_type = kTargetTypePage;
+-  } else if (type == ChromeDevToolsManagerDelegate::kTypeBackgroundPage) {
++  } else if (type == kTargetTypeBackgroundPage) {
+     dictionary.Set(kTargetExtensionIdField, host->GetURL().host());
+     target_type = kTargetTypeBackgroundPage;
+   } else if (type == DevToolsAgentHost::kTypeServiceWorker ||
+diff --git a/chrome/browser/extensions/api/favicon/favicon_util.cc b/chrome/browser/extensions/api/favicon/favicon_util.cc
+index a55ca6b..33f6f97 100644
+--- a/chrome/browser/extensions/api/favicon/favicon_util.cc
++++ b/chrome/browser/extensions/api/favicon/favicon_util.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/extensions/api/favicon/favicon_util.h"
+
++#include "build/build_config.h"
++
+ #include "base/bind.h"
+ #include "base/callback.h"
+ #include "base/memory/scoped_refptr.h"
+@@ -30,11 +32,11 @@ namespace favicon_util {
+ namespace {
+
+ int GetResourceID(int size_in_pixels) {
+-  bool is_dark = false;
+   const ui::NativeTheme* native_theme =
+       ui::NativeTheme::GetInstanceForNativeUi();
+-  int resource_id = is_dark ? IDR_DEFAULT_FAVICON : IDR_DEFAULT_FAVICON_DARK;
+-  is_dark = native_theme && native_theme->ShouldUseDarkColors();
++  const bool is_dark = native_theme && native_theme->ShouldUseDarkColors();
++  int resource_id = is_dark ? IDR_DEFAULT_FAVICON_DARK : IDR_DEFAULT_FAVICON;
++#if !BUILDFLAG(IS_ANDROID)
+   if (size_in_pixels >= 64) {
+     resource_id =
+         is_dark ? IDR_DEFAULT_FAVICON_DARK_64 : IDR_DEFAULT_FAVICON_64;
+@@ -42,6 +44,7 @@ int GetResourceID(int size_in_pixels) {
+     resource_id =
+         is_dark ? IDR_DEFAULT_FAVICON_DARK_32 : IDR_DEFAULT_FAVICON_32;
+   }
++#endif
+   return resource_id;
+ }
+
+diff --git a/chrome/browser/extensions/api/messaging/native_messaging_host_manifest.cc b/chrome/browser/extensions/api/messaging/native_messaging_host_manifest.cc
+index 0098511..856ce8f 100644
+--- a/chrome/browser/extensions/api/messaging/native_messaging_host_manifest.cc
++++ b/chrome/browser/extensions/api/messaging/native_messaging_host_manifest.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/extensions/api/messaging/native_messaging_host_manifest.h"
+
++#include "build/build_config.h"
++
+ #include <stddef.h>
+
+ #include "base/check.h"
+@@ -134,6 +136,7 @@ bool NativeMessagingHostManifest::Parse(base::DictionaryValue* dictionary,
+     allowed_origins_.AddPattern(pattern);
+   }
+
++#if !BUILDFLAG(IS_ANDROID)
+   if (base::FeatureList::IsEnabled(features::kOnConnectNative)) {
+     if (const base::Value* supports_native_initiated_connections =
+             dictionary->FindKey("supports_native_initiated_connections")) {
+@@ -146,6 +149,7 @@ bool NativeMessagingHostManifest::Parse(base::DictionaryValue* dictionary,
+           supports_native_initiated_connections->GetBool();
+     }
+   }
++#endif
+
+   return true;
+ }
+diff --git a/chrome/browser/extensions/api/passwords_private/password_check_delegate.cc b/chrome/browser/extensions/api/passwords_private/password_check_delegate.cc
+index cc2425d..ec68f63 100644
+--- a/chrome/browser/extensions/api/passwords_private/password_check_delegate.cc
++++ b/chrome/browser/extensions/api/passwords_private/password_check_delegate.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/extensions/api/passwords_private/password_check_delegate.h"
+
++#include "build/build_config.h"
++
+ #include <stddef.h>
+
+ #include <algorithm>
+@@ -481,10 +483,12 @@ void PasswordCheckDelegate::StartPasswordAnalyses(
+   // This is set as soon as the script availability fetching is started.
+   DCHECK(is_check_running_);
+
++#if !BUILDFLAG(IS_ANDROID)
+   // Start the weakness check, and notify observers once done.
+   insecure_credentials_manager_.StartWeakCheck(base::BindOnce(
+       &PasswordCheckDelegate::RecordAndNotifyAboutCompletedWeakPasswordCheck,
+       weak_ptr_factory_.GetWeakPtr()));
++#endif
+
+   auto progress = base::MakeRefCounted<PasswordCheckProgress>();
+   for (const auto& password : saved_passwords_presenter_->GetSavedPasswords())
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+index efb2269..109786e 100644
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -182,8 +182,10 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+       settings_api::PrefType::PREF_TYPE_BOOLEAN;
+   (*s_allowlist)[bookmarks::prefs::kShowBookmarkBar] =
+       settings_api::PrefType::PREF_TYPE_BOOLEAN;
++#if !BUILDFLAG(IS_ANDROID)
+   (*s_allowlist)[::prefs::kSidePanelHorizontalAlignment] =
+       settings_api::PrefType::PREF_TYPE_BOOLEAN;
++#endif
+
+ // TODO(crbug.com/1052397): Revisit the macro expression once build flag switch
+ // of lacros-chrome is complete.
+@@ -320,8 +322,10 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+           settings_api::PrefType::PREF_TYPE_BOOLEAN;
+   (*s_allowlist)[::omnibox::kDocumentSuggestEnabled] =
+       settings_api::PrefType::PREF_TYPE_BOOLEAN;
++#if !BUILDFLAG(IS_ANDROID)
+   (*s_allowlist)[::prefs::kAutofillAssistantOnDesktopEnabled] =
+       settings_api::PrefType::PREF_TYPE_BOOLEAN;
++#endif
+
+   // Languages page
+   (*s_allowlist)[spellcheck::prefs::kSpellCheckEnable] =
+@@ -460,8 +464,10 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+       settings_api::PrefType::PREF_TYPE_STRING;
+ #endif
+
++#if !BUILDFLAG(IS_ANDROID)
+   (*s_allowlist)[::prefs::kCaretBrowsingEnabled] =
+       settings_api::PrefType::PREF_TYPE_BOOLEAN;
++#endif
+
+ #if BUILDFLAG(IS_CHROMEOS_ASH)
+   // Accounts / Users / People.
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.h b/chrome/browser/ui/tabs/tab_strip_model.h
+index b55c2cc..f859bd0 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model.h
++++ b/chrome/browser/ui/tabs/tab_strip_model.h
+@@ -30,13 +30,14 @@
+ #include "components/sessions/core/session_id.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
++#include "extensions/buildflags/buildflags.h"
+ #include "third_party/abseil-cpp/absl/types/optional.h"
+ #include "third_party/perfetto/include/perfetto/tracing/traced_value_forward.h"
+ #include "ui/base/models/list_selection_model.h"
+ #include "ui/base/page_transition_types.h"
+
+-#if BUILDFLAG(IS_ANDROID)
+-#error This file should only be included on desktop.
++#if BUILDFLAG(IS_ANDROID) && !BUILDFLAG(ENABLE_EXTENSIONS)
++#error TabStripModel on Android requires extension support.
+ #endif
+
+ class Profile;
+diff --git a/chrome/browser/web_applications/BUILD.gn b/chrome/browser/web_applications/BUILD.gn
+index 3b1a77d..bad0281 100644
+--- a/chrome/browser/web_applications/BUILD.gn
++++ b/chrome/browser/web_applications/BUILD.gn
+@@ -188,6 +188,14 @@ source_set("web_applications") {
+     "web_app_utils.h",
+   ]
+
++  # Android does not expose the desktop WebAppSettings enterprise policy.
++  if (is_android) {
++    sources -= [
++      "policy/web_app_settings_policy_handler.cc",
++      "policy/web_app_settings_policy_handler.h",
++    ]
++  }
++
+   if (is_chromeos) {
+     sources += [
+       "os_integration/web_app_run_on_os_login_chromeos.cc",
+diff --git a/chrome/browser/web_applications/manifest_update_task.cc b/chrome/browser/web_applications/manifest_update_task.cc
+index f16f914..2d4f80f 100644
+--- a/chrome/browser/web_applications/manifest_update_task.cc
++++ b/chrome/browser/web_applications/manifest_update_task.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/web_applications/manifest_update_task.h"
+
++#include "build/build_config.h"
++
+ #include <map>
+ #include <memory>
+ #include <utility>
+@@ -141,8 +143,12 @@ bool AllowUnpromptedIconUpdate(const AppId& app_id,
+   const WebApp* web_app = registrar.GetAppById(app_id);
+   if (!web_app)
+     return false;
++#if BUILDFLAG(IS_ANDROID)
++  return CanWebAppUpdateIdentity(web_app);
++#else
+   return CanWebAppUpdateIdentity(web_app) ||
+          base::FeatureList::IsEnabled(features::kWebAppManifestIconUpdating);
++#endif
+ }
+
+ bool NeedsAppIdentityUpdateDialog(bool title_changing,
+diff --git a/chrome/browser/web_applications/preinstalled_web_app_manager.cc b/chrome/browser/web_applications/preinstalled_web_app_manager.cc
+index 8a9b92c..31715de 100644
+--- a/chrome/browser/web_applications/preinstalled_web_app_manager.cc
++++ b/chrome/browser/web_applications/preinstalled_web_app_manager.cc
+@@ -546,8 +546,12 @@ void PreinstalledWebAppManager::LoadAndSynchronize(
+ }
+
+ void PreinstalledWebAppManager::Load(ConsumeInstallOptions callback) {
++#if BUILDFLAG(IS_ANDROID)
++  bool preinstalling_enabled = false;
++#else
+   bool preinstalling_enabled =
+       base::FeatureList::IsEnabled(features::kPreinstalledWebAppInstallation);
++#endif
+
+ #if BUILDFLAG(IS_CHROMEOS_ASH)
+   // With Lacros, web apps are not installed using the Ash browser.
+diff --git a/components/content_settings/core/browser/content_settings_utils.cc b/components/content_settings/core/browser/content_settings_utils.cc
+index 011f3b4..4d94366 100644
+--- a/components/content_settings/core/browser/content_settings_utils.cc
++++ b/components/content_settings/core/browser/content_settings_utils.cc
+@@ -146,6 +146,7 @@ void GetRendererContentSettingRules(const HostContentSettingsMap* map,
+   map->GetSettingsForOneType(ContentSettingsType::AUTO_DARK_WEB_CONTENT,
+                              &(rules->auto_dark_content_rules));
+ #endif
++  map->GetSettingsForOneType(ContentSettingsType::ADS, &rules->ads_rules);
+   map->GetSettingsForOneType(ContentSettingsType::JAVASCRIPT,
+                              &(rules->script_rules));
+   map->GetSettingsForOneType(ContentSettingsType::POPUPS,
+diff --git a/components/content_settings/core/common/content_settings.cc b/components/content_settings/core/common/content_settings.cc
+index b861950..252e438 100644
+--- a/components/content_settings/core/common/content_settings.cc
++++ b/components/content_settings/core/common/content_settings.cc
+@@ -200,6 +200,7 @@ bool RendererContentSettingRules::IsRendererContentSetting(
+          content_type == ContentSettingsType::JAVASCRIPT ||
+          content_type == ContentSettingsType::POPUPS ||
+          content_type == ContentSettingsType::MIXEDSCRIPT ||
++         content_type == ContentSettingsType::ADS ||
+          content_type == ContentSettingsType::AUTO_DARK_WEB_CONTENT;
+ }
+
+@@ -209,6 +210,7 @@ void RendererContentSettingRules::FilterRulesByOutermostMainFrameURL(
+   FilterRulesForType(script_rules, outermost_main_frame_url);
+   FilterRulesForType(popup_redirect_rules, outermost_main_frame_url);
+   FilterRulesForType(mixed_content_rules, outermost_main_frame_url);
++  FilterRulesForType(ads_rules, outermost_main_frame_url);
+   FilterRulesForType(auto_dark_content_rules, outermost_main_frame_url);
+ }
+
+diff --git a/components/content_settings/core/common/content_settings.h b/components/content_settings/core/common/content_settings.h
+index 604f902..8615857 100644
+--- a/components/content_settings/core/common/content_settings.h
++++ b/components/content_settings/core/common/content_settings.h
+@@ -91,6 +91,7 @@ struct RendererContentSettingRules {
+   ContentSettingsForOneType script_rules;
+   ContentSettingsForOneType popup_redirect_rules;
+   ContentSettingsForOneType mixed_content_rules;
++  ContentSettingsForOneType ads_rules;
+   ContentSettingsForOneType auto_dark_content_rules;
+ };
+
+diff --git a/components/content_settings/core/common/content_settings.mojom b/components/content_settings/core/common/content_settings.mojom
+index f2f3eba..e380f42 100644
+--- a/components/content_settings/core/common/content_settings.mojom
++++ b/components/content_settings/core/common/content_settings.mojom
+@@ -77,5 +77,6 @@ struct RendererContentSettingRules {
+   array<ContentSettingPatternSource> script_rules;
+   array<ContentSettingPatternSource> popup_redirect_rules;
+   array<ContentSettingPatternSource> mixed_content_rules;
++  array<ContentSettingPatternSource> ads_rules;
+   array<ContentSettingPatternSource> auto_dark_content_rules;
+ };
+diff --git a/components/content_settings/core/common/content_settings_mojom_traits.cc b/components/content_settings/core/common/content_settings_mojom_traits.cc
+index 4ae7a3b..0e4f45c 100644
+--- a/components/content_settings/core/common/content_settings_mojom_traits.cc
++++ b/components/content_settings/core/common/content_settings_mojom_traits.cc
+@@ -101,6 +101,7 @@ bool StructTraits<content_settings::mojom::RendererContentSettingRulesDataView,
+          data.ReadScriptRules(&out->script_rules) &&
+          data.ReadPopupRedirectRules(&out->popup_redirect_rules) &&
+          data.ReadMixedContentRules(&out->mixed_content_rules) &&
++         data.ReadAdsRules(&out->ads_rules) &&
+          data.ReadAutoDarkContentRules(&out->auto_dark_content_rules);
+ }
+
+diff --git a/components/content_settings/core/common/content_settings_mojom_traits.h b/components/content_settings/core/common/content_settings_mojom_traits.h
+index 7127ca7..fe43b59 100644
+--- a/components/content_settings/core/common/content_settings_mojom_traits.h
++++ b/components/content_settings/core/common/content_settings_mojom_traits.h
+@@ -145,6 +145,11 @@ struct StructTraits<
+     return r.mixed_content_rules;
+   }
+
++  static const std::vector<ContentSettingPatternSource>& ads_rules(
++      const RendererContentSettingRules& r) {
++    return r.ads_rules;
++  }
++
+   static const std::vector<ContentSettingPatternSource>&
+   auto_dark_content_rules(const RendererContentSettingRules& r) {
+     return r.auto_dark_content_rules;
+diff --git a/components/content_settings/renderer/content_settings_agent_impl.cc b/components/content_settings/renderer/content_settings_agent_impl.cc
+index 3e0be5b..7e706e8 100644
+--- a/components/content_settings/renderer/content_settings_agent_impl.cc
++++ b/components/content_settings/renderer/content_settings_agent_impl.cc
+@@ -347,6 +347,16 @@ bool ContentSettingsAgentImpl::AllowScriptFromSource(
+   return allow || IsAllowlistedForContentSettings();
+ }
+
++bool ContentSettingsAgentImpl::AllowAds(bool enabled_per_settings) {
++  if (!enabled_per_settings)
++    return false;
++  if (!content_setting_rules_ || content_setting_rules_->ads_rules.empty() ||
++      IsAllowlistedForContentSettings())
++    return true;
++  return GetContentSettingFromRules(content_setting_rules_->ads_rules, GURL()) !=
++         CONTENT_SETTING_BLOCK;
++}
++
+ bool ContentSettingsAgentImpl::AllowAutoDarkWebContent(
+     bool enabled_per_settings) {
+   if (!enabled_per_settings)
+diff --git a/components/content_settings/renderer/content_settings_agent_impl.h b/components/content_settings/renderer/content_settings_agent_impl.h
+index d53c20d..c739f21 100644
+--- a/components/content_settings/renderer/content_settings_agent_impl.h
++++ b/components/content_settings/renderer/content_settings_agent_impl.h
+@@ -84,6 +84,7 @@ class ContentSettingsAgentImpl
+   bool AllowScript(bool enabled_per_settings) override;
+   bool AllowScriptFromSource(bool enabled_per_settings,
+                              const blink::WebURL& script_url) override;
++  bool AllowAds(bool enabled_per_settings) override;
+   bool AllowAutoDarkWebContent(bool enabled_per_settings) override;
+   bool AllowReadFromClipboard(bool default_value) override;
+   bool AllowWriteToClipboard(bool default_value) override;
+diff --git a/extensions/browser/api/device_permissions_prompt.cc b/extensions/browser/api/device_permissions_prompt.cc
+index 6e61b1a..82b7d92 100644
+--- a/extensions/browser/api/device_permissions_prompt.cc
++++ b/extensions/browser/api/device_permissions_prompt.cc
+@@ -243,8 +243,17 @@ class HidDevicePermissionsPrompt : public DevicePermissionsPrompt::Prompt,
+     const auto& binder = GetHidManagerBinderOverride();
+     if (binder)
+       binder.Run(std::move(receiver));
+-    else
++    else {
++#if BUILDFLAG(IS_ANDROID)
++      hid_manager_.reset();
++      initialized_ = true;
++      if (observer())
++        observer()->OnDevicesInitialized();
++      return;
++#else
+       content::GetDeviceService().BindHidManager(std::move(receiver));
++#endif
++    }
+
+     hid_manager_->GetDevicesAndSetClient(
+         receiver_.BindNewEndpointAndPassRemote(),
+diff --git a/extensions/browser/api/hid/hid_device_manager.cc b/extensions/browser/api/hid/hid_device_manager.cc
+index 7a5ca9b..a669bda 100644
+--- a/extensions/browser/api/hid/hid_device_manager.cc
++++ b/extensions/browser/api/hid/hid_device_manager.cc
+@@ -4,6 +4,8 @@
+
+ #include "extensions/browser/api/hid/hid_device_manager.h"
+
++#include "build/build_config.h"
++
+ #include <stdint.h>
+
+ #include <functional>
+@@ -180,6 +182,10 @@ void HidDeviceManager::Connect(const std::string& device_guid,
+                                ConnectCallback callback) {
+   DCHECK(initialized_);
+
++  if (!hid_manager_) {
++    std::move(callback).Run(mojo::NullRemote());
++    return;
++  }
+   hid_manager_->Connect(device_guid, /*connection_client=*/mojo::NullRemote(),
+                         /*watcher=*/mojo::NullRemote(),
+                         /*allow_protected_reports=*/true,
+@@ -312,8 +318,16 @@ void HidDeviceManager::LazyInitialize() {
+     const auto& binder = GetHidManagerBinderOverride();
+     if (binder)
+       binder.Run(std::move(receiver));
+-    else
++    else {
++#if BUILDFLAG(IS_ANDROID)
++      hid_manager_.reset();
++      initialized_ = true;
++      OnEnumerationComplete({});
++      return;
++#else
+       content::GetDeviceService().BindHidManager(std::move(receiver));
++#endif
++    }
+   }
+   // Enumerate HID devices and set client.
+   std::vector<device::mojom::HidDeviceInfoPtr> empty_devices;
+diff --git a/third_party/blink/public/platform/web_content_settings_client.h b/third_party/blink/public/platform/web_content_settings_client.h
+index 87d4a0e..2a4a2be 100644
+--- a/third_party/blink/public/platform/web_content_settings_client.h
++++ b/third_party/blink/public/platform/web_content_settings_client.h
+@@ -45,6 +45,11 @@ class WebContentSettingsClient {
+   // Blocks until done.
+   virtual bool AllowStorageAccessSync(StorageType storage_type) { return true; }
+
++  // Consult the document's ad settings before hiding matching layout elements.
++  virtual bool AllowAds(bool enabled_per_settings) {
++    return enabled_per_settings;
++  }
++
+   // Controls whether images are allowed for this frame.
+   virtual bool AllowImage(bool enabled_per_settings, const WebURL& image_url) {
+     return enabled_per_settings;
+diff --git a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
+index 9e84771..9cc8acb 100644
+--- a/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
++++ b/third_party/blink/renderer/core/paint/paint_auto_dark_mode.h
+@@ -23,6 +23,15 @@ inline AutoDarkMode PaintAutoDarkMode(DarkModeFilter::ElementRole role,
+   return AutoDarkMode(role, auto_dark_mode_enabled);
+ }
+
++inline AutoDarkMode BorderPaintAutoDarkMode(const ComputedStyle& style,
++                                            Color border_color) {
++  SkColor background_color =
++      style.VisitedDependentColor(GetCSSPropertyBackgroundColor()).Rgb();
++  return PaintAutoDarkMode(style,
++                           DarkModeFilter::DarkModeFilter::BorderElementRole(
++                               border_color.Rgb(), background_color));
++}
++
+ class ImageClassifierHelper {
+  public:
+   CORE_EXPORT static ImageAutoDarkMode GetImageAutoDarkMode(
+diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
+index 7abc818..fe0073d 100644
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.cc
+@@ -223,6 +223,16 @@ sk_sp<SkColorFilter> DarkModeFilter::GetImageFilter() const {
+   return immutable_.image_filter;
+ }
+
++DarkModeFilter::ElementRole DarkModeFilter::BorderElementRole(
++    SkColor border_color,
++    SkColor background_color) {
++  if (background_color == 0 ||
++      DarkModeColorClassifier::CalculateColorBrightness(border_color) <
++          DarkModeColorClassifier::CalculateColorBrightness(background_color))
++    return ElementRole::kForeground;
++  return ElementRole::kBackground;
++}
++
+ absl::optional<cc::PaintFlags> DarkModeFilter::ApplyToFlagsIfNeeded(
+     const cc::PaintFlags& flags,
+     ElementRole role) {
+diff --git a/third_party/blink/renderer/platform/graphics/dark_mode_filter.h b/third_party/blink/renderer/platform/graphics/dark_mode_filter.h
+index c3f7111..1e5cb9f 100644
+--- a/third_party/blink/renderer/platform/graphics/dark_mode_filter.h
++++ b/third_party/blink/renderer/platform/graphics/dark_mode_filter.h
+@@ -34,6 +34,9 @@ class PLATFORM_EXPORT DarkModeFilter {
+   enum class ElementRole { kForeground, kListSymbol, kBackground, kSVG };
+   enum class ImageType { kNone, kIcon, kSeparator, kPhoto };
+
++  static ElementRole BorderElementRole(SkColor border_color,
++                                       SkColor background_color);
++
+   SkColor InvertColorIfNeeded(SkColor color, ElementRole element_role);
+
+   absl::optional<cc::PaintFlags> ApplyToFlagsIfNeeded(

@@ -62,6 +62,7 @@ overlay() {
     git -C "$src" apply "$repo/ci/kiwi-android.patch"
     git -C "$src" apply "$repo/ci/compile-fixes.patch"
     git -C "$src" apply "$repo/ci/android-java.patch"
+    git -C "$src" apply "$repo/ci/android-native.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }
@@ -121,7 +122,8 @@ compile() {
     if (( budget < 60 )); then echo '::error::No compile time left after sync'; exit 1; fi
     local ninja=${NINJA_BIN:-/usr/bin/ninja}
     local -a goals=(chrome_public_apk)
-    local errors=36
+    # Keep compiling independent targets within the existing time limit.
+    local errors=0
     if [[ $1 == priority ]]; then
         # Run the APK's Java and resource actions before the bulk of C++.
         # Use the same output directory, so Ninja reuses completed actions.
@@ -141,7 +143,6 @@ compile() {
         done
         if (( ${#goals[@]} == 0 )); then echo 'Missing priority targets' >&2; exit 1; fi
         printf 'Building %s\n' "${goals[@]}"
-        errors=0
     fi
     # Keep errors from independent actions together for the next incremental run.
     timeout --signal=INT --kill-after=90s "$budget" "$ninja" \
