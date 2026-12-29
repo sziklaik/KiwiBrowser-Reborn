@@ -1,0 +1,503 @@
+diff --git a/chrome/browser/browser_process.h b/chrome/browser/browser_process.h
+index a2cfa0b..bc3962a 100644
+--- a/chrome/browser/browser_process.h
++++ b/chrome/browser/browser_process.h
+@@ -256,7 +256,7 @@ class BrowserProcess {
+   virtual resource_coordinator::ResourceCoordinatorParts*
+   resource_coordinator_parts() = 0;
+
+-#if !BUILDFLAG(IS_ANDROID) || true
++#if !BUILDFLAG(IS_ANDROID)
+   // Returns the object which keeps track of serial port permissions configured
+   // through the policy engine.
+   virtual SerialPolicyAllowedPorts* serial_policy_allowed_ports() = 0;
+diff --git a/chrome/browser/browser_process_impl.cc b/chrome/browser/browser_process_impl.cc
+index b01044d..7b1e2a9 100644
+--- a/chrome/browser/browser_process_impl.cc
++++ b/chrome/browser/browser_process_impl.cc
+@@ -288,7 +288,9 @@ void BrowserProcessImpl::Init() {
+ #endif
+
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
++#if !BUILDFLAG(IS_ANDROID)
+   extensions::AppWindowClient::Set(ChromeAppWindowClient::GetInstance());
++#endif
+
+   extension_event_router_forwarder_ =
+       base::MakeRefCounted<extensions::EventRouterForwarder>();
+@@ -297,8 +299,10 @@ void BrowserProcessImpl::Init() {
+
+   extensions_browser_client_ =
+       std::make_unique<extensions::ChromeExtensionsBrowserClient>();
++#if !BUILDFLAG(IS_ANDROID)
+   extensions_browser_client_->AddAPIProvider(
+       std::make_unique<chrome_apps::ChromeAppsBrowserAPIProvider>());
++#endif
+   extensions::ExtensionsBrowserClient::Set(extensions_browser_client_.get());
+
+ #if BUILDFLAG(IS_CHROMEOS_ASH)
+@@ -452,7 +456,9 @@ void BrowserProcessImpl::StartTearDown() {
+   }
+
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
++#if !BUILDFLAG(IS_ANDROID)
+   media_file_system_registry_.reset();
++#endif
+   // Remove the global instance of the Storage Monitor now. Otherwise the
+   // FILE thread would be gone when we try to release it in the dtor and
+   // Valgrind would report a leak on almost every single browser_test.
+@@ -887,7 +893,7 @@ DownloadStatusUpdater* BrowserProcessImpl::download_status_updater() {
+ }
+
+ MediaFileSystemRegistry* BrowserProcessImpl::media_file_system_registry() {
+-#if BUILDFLAG(ENABLE_EXTENSIONS)
++#if BUILDFLAG(ENABLE_EXTENSIONS) && !BUILDFLAG(IS_ANDROID)
+   if (!media_file_system_registry_)
+     media_file_system_registry_ = std::make_unique<MediaFileSystemRegistry>();
+   return media_file_system_registry_.get();
+@@ -936,7 +942,7 @@ BrowserProcessImpl::resource_coordinator_parts() {
+   return resource_coordinator_parts_.get();
+ }
+
+-#if !BUILDFLAG(IS_ANDROID) || true
++#if !BUILDFLAG(IS_ANDROID)
+ SerialPolicyAllowedPorts* BrowserProcessImpl::serial_policy_allowed_ports() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   if (!serial_policy_allowed_ports_) {
+diff --git a/chrome/browser/browser_process_impl.h b/chrome/browser/browser_process_impl.h
+index 43173ec..a09eb9e 100644
+--- a/chrome/browser/browser_process_impl.h
++++ b/chrome/browser/browser_process_impl.h
+@@ -203,7 +203,7 @@ class BrowserProcessImpl : public BrowserProcess,
+   resource_coordinator::ResourceCoordinatorParts* resource_coordinator_parts()
+       override;
+
+-#if !BUILDFLAG(IS_ANDROID) || true
++#if !BUILDFLAG(IS_ANDROID)
+   SerialPolicyAllowedPorts* serial_policy_allowed_ports() override;
+   HidPolicyAllowedDevices* hid_policy_allowed_devices() override;
+ #endif
+@@ -286,8 +286,10 @@ class BrowserProcessImpl : public BrowserProcess,
+   scoped_refptr<extensions::EventRouterForwarder>
+       extension_event_router_forwarder_;
+
++#if !BUILDFLAG(IS_ANDROID)
+   std::unique_ptr<MediaFileSystemRegistry> media_file_system_registry_;
+ #endif
++#endif
+
+ #if !BUILDFLAG(IS_ANDROID)
+   std::unique_ptr<RemoteDebuggingServer> remote_debugging_server_;
+@@ -415,8 +417,10 @@ class BrowserProcessImpl : public BrowserProcess,
+   // Called to signal the process' main message loop to exit.
+   base::OnceClosure quit_closure_;
+
++#if !BUILDFLAG(IS_ANDROID)
+   std::unique_ptr<SerialPolicyAllowedPorts> serial_policy_allowed_ports_;
+   std::unique_ptr<HidPolicyAllowedDevices> hid_policy_allowed_devices_;
++#endif
+
+   BuildState build_state_;
+ #endif
+diff --git a/chrome/browser/extensions/api/cookies/cookies_api.cc b/chrome/browser/extensions/api/cookies/cookies_api.cc
+index 755f6b2..458ddd5 100644
+--- a/chrome/browser/extensions/api/cookies/cookies_api.cc
++++ b/chrome/browser/extensions/api/cookies/cookies_api.cc
+@@ -6,6 +6,8 @@
+
+ #include "chrome/browser/extensions/api/cookies/cookies_api.h"
+
++#include "build/build_config.h"
++
+ #include <memory>
+ #include <utility>
+ #include <vector>
+@@ -19,6 +21,10 @@
+ #include "chrome/browser/extensions/api/cookies/cookies_api_constants.h"
+ #include "chrome/browser/extensions/api/cookies/cookies_helpers.h"
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/extension_tab_util.h"
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#endif
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser.h"
+ #include "chrome/browser/ui/browser_list.h"
+@@ -107,11 +113,19 @@ void CookiesEventRouter::CookieChangeListener::OnCookieChange(
+ CookiesEventRouter::CookiesEventRouter(content::BrowserContext* context)
+     : profile_(Profile::FromBrowserContext(context)) {
+   MaybeStartListening();
++#if BUILDFLAG(IS_ANDROID)
++  TabModelList::AddObserver(this);
++#else
+   BrowserList::AddObserver(this);
++#endif
+ }
+
+ CookiesEventRouter::~CookiesEventRouter() {
++#if BUILDFLAG(IS_ANDROID)
++  TabModelList::RemoveObserver(this);
++#else
+   BrowserList::RemoveObserver(this);
++#endif
+ }
+
+ void CookiesEventRouter::OnCookieChange(bool otr,
+@@ -123,9 +137,17 @@ void CookiesEventRouter::OnCookieChange(bool otr,
+   dict.SetBoolKey(cookies_api_constants::kRemovedKey,
+                   change.cause != net::CookieChangeCause::INSERTED);
+
++#if BUILDFLAG(IS_ANDROID)
++  Profile* profile =
++      otr ? profile_->GetPrimaryOTRProfile(/*create_if_needed=*/false)
++          : profile_->GetOriginalProfile();
++  if (!profile)
++    return;
++#else
+   Profile* profile =
+       otr ? profile_->GetPrimaryOTRProfile(/*create_if_needed=*/true)
+           : profile_->GetOriginalProfile();
++#endif
+   api::cookies::Cookie cookie = cookies_helpers::CreateCookie(
+       change.cookie, cookies_helpers::GetStoreIdFromProfile(profile));
+   dict.SetKey(cookies_api_constants::kCookieKey, std::move(*cookie.ToValue()));
+@@ -168,7 +190,11 @@ void CookiesEventRouter::OnCookieChange(bool otr,
+                 cookies_helpers::GetURLFromCanonicalCookie(change.cookie));
+ }
+
++#if BUILDFLAG(IS_ANDROID)
++void CookiesEventRouter::OnTabModelAdded() {
++#else
+ void CookiesEventRouter::OnBrowserAdded(Browser* browser) {
++#endif
+   // The new browser may be associated with a profile that is the OTR spinoff
+   // of |profile_|, in which case we need to start listening to cookie changes
+   // there. If this is any other kind of new browser, MaybeStartListening() will
+@@ -555,6 +581,30 @@ ExtensionFunction::ResponseAction CookiesGetAllCookieStoresFunction::Run() {
+   std::unique_ptr<base::ListValue> original_tab_ids(new base::ListValue());
+   Profile* incognito_profile = NULL;
+   std::unique_ptr<base::ListValue> incognito_tab_ids;
++#if BUILDFLAG(IS_ANDROID)
++  if (!original_profile->IsOffTheRecord() && include_incognito_information()) {
++    incognito_profile = original_profile->GetPrimaryOTRProfile(false);
++    if (incognito_profile)
++      incognito_tab_ids = std::make_unique<base::ListValue>();
++  }
++  for (auto* model : TabModelList::models()) {
++    if (!android_tabs::CanAccess(model, original_profile,
++                                 include_incognito_information()))
++      continue;
++    auto* ids = model->GetProfile() == original_profile ? original_tab_ids.get()
++                                                        : incognito_tab_ids.get();
++    if (!ids)
++      continue;
++    for (int i = 0; i < model->GetTabCount(); ++i) {
++      auto* tab = android_tabs::At(model, i);
++      if (!tab)
++        continue;
++      const int id = ExtensionTabUtil::GetTabId(tab);
++      if (id >= 0)
++        ids->Append(base::Value(id));
++    }
++  }
++#else
+   if (include_incognito_information() &&
+       original_profile->HasPrimaryOTRProfile()) {
+     incognito_profile =
+@@ -575,6 +625,7 @@ ExtensionFunction::ResponseAction CookiesGetAllCookieStoresFunction::Run() {
+       cookies_helpers::AppendToTabIdList(browser, incognito_tab_ids.get());
+     }
+   }
++#endif
+   // Return a list of all cookie stores with at least one open tab.
+   std::vector<api::cookies::CookieStore> cookie_stores;
+   if (original_tab_ids->GetListDeprecated().size() > 0) {
+diff --git a/chrome/browser/extensions/api/cookies/cookies_api.h b/chrome/browser/extensions/api/cookies/cookies_api.h
+index 33f64d5..ce9110b 100644
+--- a/chrome/browser/extensions/api/cookies/cookies_api.h
++++ b/chrome/browser/extensions/api/cookies/cookies_api.h
+@@ -12,7 +12,12 @@
+ #include <string>
+
+ #include "base/memory/raw_ptr.h"
++
++#include "build/build_config.h"
+ #include "base/memory/ref_counted.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/ui/android/tab_model/tab_model_list_observer.h"
++#endif
+ #include "chrome/browser/ui/browser_list_observer.h"
+ #include "chrome/common/extensions/api/cookies.h"
+ #include "extensions/browser/browser_context_keyed_api_factory.h"
+@@ -32,7 +37,11 @@ namespace extensions {
+
+ // Observes CookieManager Mojo messages and routes them as events to the
+ // extension system.
++#if BUILDFLAG(IS_ANDROID)
++class CookiesEventRouter : public TabModelListObserver {
++#else
+ class CookiesEventRouter : public BrowserListObserver {
++#endif
+  public:
+   explicit CookiesEventRouter(content::BrowserContext* context);
+
+@@ -41,9 +50,15 @@ class CookiesEventRouter : public BrowserListObserver {
+
+   ~CookiesEventRouter() override;
+
++#if BUILDFLAG(IS_ANDROID)
++  void OnTabModelAdded() override;
++  void OnTabModelRemoved() override {}
++
++#else
+   // BrowserListObserver:
+   void OnBrowserAdded(Browser* browser) override;
+
++#endif
+  private:
+   // This helper class connects to the CookieMonster over Mojo, and relays Mojo
+   // messages to the owning CookiesEventRouter. This rather clumsy arrangement
+diff --git a/chrome/browser/extensions/api/desktop_capture/desktop_capture_base.cc b/chrome/browser/extensions/api/desktop_capture/desktop_capture_base.cc
+index 2a713cc..ce95384 100644
+--- a/chrome/browser/extensions/api/desktop_capture/desktop_capture_base.cc
++++ b/chrome/browser/extensions/api/desktop_capture/desktop_capture_base.cc
+@@ -95,6 +95,11 @@ DesktopCaptureChooseDesktopMediaFunctionBase::Execute(
+   if (!web_contents)
+     return RespondNow(Error(kTargetNotFoundError));
+
++#if BUILDFLAG(IS_ANDROID)
++  // There is no desktop picker on Android. Never issue a stream ID without
++  // a platform consent flow. The distinct tabCapture API is unaffected.
++  return RespondNow(Error("Desktop capture is unavailable on Android."));
++#else
+   gfx::NativeWindow parent_window = web_contents->GetTopLevelNativeWindow();
+   // In case of coming from background extension page, |parent_window| will
+   // be null. We are going to make the picker modal to the current browser
+@@ -166,6 +171,7 @@ DesktopCaptureChooseDesktopMediaFunctionBase::Execute(
+   picker_controller_->Show(picker_params, std::move(media_types),
+                            includable_web_contents_filter, std::move(callback));
+   return RespondLater();
++#endif
+ }
+
+ std::string DesktopCaptureChooseDesktopMediaFunctionBase::GetCallerDisplayName()
+diff --git a/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc b/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
+index a519230..b6e9e9a 100644
+--- a/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
++++ b/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
+@@ -4,6 +4,8 @@
+
+ #include "chrome/browser/extensions/chrome_content_browser_client_extensions_part.h"
+
++#include "build/build_config.h"
++
+ #include <stddef.h>
+
+ #include <algorithm>
+@@ -710,8 +712,10 @@ void ChromeContentBrowserClientExtensionsPart::
+
+ void ChromeContentBrowserClientExtensionsPart::GetURLRequestAutoMountHandlers(
+     std::vector<storage::URLRequestAutoMountHandler>* handlers) {
++#if !BUILDFLAG(IS_ANDROID)
+   handlers->push_back(base::BindRepeating(
+       MediaFileSystemBackend::AttemptAutoMountForURLRequest));
++#endif
+ }
+
+ void ChromeContentBrowserClientExtensionsPart::GetAdditionalFileSystemBackends(
+@@ -720,8 +724,10 @@ void ChromeContentBrowserClientExtensionsPart::GetAdditionalFileSystemBackends(
+     download::QuarantineConnectionCallback quarantine_connection_callback,
+     std::vector<std::unique_ptr<storage::FileSystemBackend>>*
+         additional_backends) {
++#if !BUILDFLAG(IS_ANDROID)
+   additional_backends->push_back(std::make_unique<MediaFileSystemBackend>(
+       storage_partition_path, std::move(quarantine_connection_callback)));
++#endif
+
+   additional_backends->push_back(
+       std::make_unique<sync_file_system::SyncFileSystemBackend>(
+diff --git a/chrome/browser/extensions/chrome_extension_function_details.cc b/chrome/browser/extensions/chrome_extension_function_details.cc
+index 39209d5..1c6fbf3 100644
+--- a/chrome/browser/extensions/chrome_extension_function_details.cc
++++ b/chrome/browser/extensions/chrome_extension_function_details.cc
+@@ -4,9 +4,14 @@
+
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
+
++#include "build/build_config.h"
++
+ #include "chrome/browser/extensions/extension_tab_util.h"
+ #include "chrome/browser/extensions/window_controller.h"
+ #include "chrome/browser/extensions/window_controller_list.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#endif
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser.h"
+ #include "chrome/browser/ui/browser_finder.h"
+@@ -39,6 +44,7 @@ Browser* ChromeExtensionFunctionDetails::GetCurrentBrowser() const {
+     }
+   }
+
++#if !BUILDFLAG(IS_ANDROID)
+   // Otherwise, try to default to a reasonable browser. If |include_incognito_|
+   // is true, we will also search browsers in the incognito version of this
+   // profile. Note that the profile may already be incognito, in which case
+@@ -55,6 +61,7 @@ Browser* ChromeExtensionFunctionDetails::GetCurrentBrowser() const {
+   if (browser)
+     return browser;
+
++#endif
+   // NOTE(rafaelw): This can return NULL in some circumstances. In particular,
+   // a background_page onload chrome.tabs api call can make it into here
+   // before the browser is sufficiently initialized to return here, or
+@@ -84,6 +91,13 @@ gfx::NativeWindow ChromeExtensionFunctionDetails::GetNativeWindowForUI() {
+     return sender_web_contents->GetTopLevelNativeWindow();
+   }
+
++#if BUILDFLAG(IS_ANDROID)
++  auto* profile = Profile::FromBrowserContext(function_->browser_context());
++  auto* model = extensions::android_tabs::Current(
++      profile, function_->include_incognito_information(), sender_web_contents);
++  auto* tab = extensions::android_tabs::Active(model);
++  return tab ? tab->GetTopLevelNativeWindow() : nullptr;
++#else
+   // Then, check for any app windows that are open.
+   if (function_->extension() &&
+       function_->extension()->is_app()) {
+@@ -103,4 +117,5 @@ gfx::NativeWindow ChromeExtensionFunctionDetails::GetNativeWindowForUI() {
+   if (!browser)
+     return nullptr;
+   return browser->window()->GetNativeWindow();
++#endif
+ }
+diff --git a/chrome/browser/extensions/extension_tab_util.cc b/chrome/browser/extensions/extension_tab_util.cc
+index d211512..343873c 100644
+--- a/chrome/browser/extensions/extension_tab_util.cc
++++ b/chrome/browser/extensions/extension_tab_util.cc
+@@ -641,8 +641,10 @@ ExtensionTabUtil::CreateWindowValueForExtension(
+     window_state = tabs_constants::kShowStateValueMinimized;
+   } else if (window->IsFullscreen()) {
+     window_state = tabs_constants::kShowStateValueFullscreen;
++#if !BUILDFLAG(IS_ANDROID)
+     if (platform_util::IsBrowserLockedFullscreen(&browser))
+       window_state = tabs_constants::kShowStateValueLockedFullscreen;
++#endif
+   } else if (window->IsMaximized()) {
+     window_state = tabs_constants::kShowStateValueMaximized;
+   } else {
+diff --git a/chrome/browser/media/webrtc/media_capture_devices_dispatcher.cc b/chrome/browser/media/webrtc/media_capture_devices_dispatcher.cc
+index 64c0e25..922b0de 100644
+--- a/chrome/browser/media/webrtc/media_capture_devices_dispatcher.cc
++++ b/chrome/browser/media/webrtc/media_capture_devices_dispatcher.cc
+@@ -101,8 +101,10 @@ MediaCaptureDevicesDispatcher::MediaCaptureDevicesDispatcher()
+   media_access_handlers_.push_back(
+       std::make_unique<ExtensionMediaAccessHandler>());
+ #endif
++#if !BUILDFLAG(IS_ANDROID)
+   media_access_handlers_.push_back(
+       std::make_unique<DesktopCaptureAccessHandler>());
++#endif
+ #if BUILDFLAG(IS_CHROMEOS_ASH)
+   // Wrapper around TabCaptureAccessHandler used in Public Sessions.
+   media_access_handlers_.push_back(
+diff --git a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
+index 27aff48..15d0ee9 100644
+--- a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
++++ b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
+@@ -284,8 +284,10 @@ void ChromeBrowserMainExtraPartsProfiles::
+     EnsureBrowserContextKeyedServiceFactoriesBuilt() {
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   apps::EnsureBrowserContextKeyedServiceFactoriesBuilt();
++#if !BUILDFLAG(IS_ANDROID)
+   chrome_apps::EnsureBrowserContextKeyedServiceFactoriesBuilt();
+   chrome_apps::api::EnsureBrowserContextKeyedServiceFactoriesBuilt();
++#endif
+   chrome_extensions::EnsureBrowserContextKeyedServiceFactoriesBuilt();
+ #if BUILDFLAG(IS_CHROMEOS)
+   chromeos_extensions::EnsureBrowserContextKeyedServiceFactoriesBuilt();
+@@ -580,7 +582,7 @@ void ChromeBrowserMainExtraPartsProfiles::
+ #if BUILDFLAG(IS_ANDROID)
+   thin_webview::android::ChromeThinWebViewInitializer::Initialize();
+ #endif
+-#if BUILDFLAG(ENABLE_EXTENSIONS)
++#if BUILDFLAG(ENABLE_EXTENSIONS) && !BUILDFLAG(IS_ANDROID)
+   ToolbarActionsModelFactory::GetInstance();
+ #endif
+   TopSitesFactory::GetInstance();
+@@ -597,7 +599,9 @@ void ChromeBrowserMainExtraPartsProfiles::
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   web_app::WebAppMetricsFactory::GetInstance();
+   web_app::WebAppProviderFactory::GetInstance();
++#if !BUILDFLAG(IS_ANDROID)
+   web_app::WebAppAdjustmentsFactory::GetInstance();
++#endif
+ #endif
+   WebDataServiceFactory::GetInstance();
+   webrtc_event_logging::WebRtcEventLogManagerKeyedServiceFactory::GetInstance();
+diff --git a/chrome/browser/ui/extensions/extension_install_ui_default.cc b/chrome/browser/ui/extensions/extension_install_ui_default.cc
+index 97856b6..01ccb87 100644
+--- a/chrome/browser/ui/extensions/extension_install_ui_default.cc
++++ b/chrome/browser/ui/extensions/extension_install_ui_default.cc
+@@ -10,6 +10,9 @@
+ #include "build/chromeos_buildflags.h"
+ #include "chrome/browser/chrome_notification_types.h"
+ #include "chrome/browser/prefs/incognito_mode_prefs.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#endif
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/themes/theme_service.h"
+ #include "chrome/browser/themes/theme_service_factory.h"
+@@ -116,6 +119,7 @@ void OpenAppInstalledUIImpl(const std::string& app_id,
+   // Toast is shown for Ash and Lacros.
+   NOTREACHED();
+ #else
++#if !BUILDFLAG(IS_ANDROID)
+   Profile* current_profile = profile->GetOriginalProfile();
+   Browser* browser = FindOrCreateVisibleBrowser(current_profile);
+   if (browser) {
+@@ -124,6 +128,7 @@ void OpenAppInstalledUIImpl(const std::string& app_id,
+     Navigate(&params);
+   }
+ #endif
++#endif
+ }
+
+ void ShowAppInstalledNotification(
+@@ -190,11 +195,16 @@ void ExtensionInstallUIDefault::OnInstallFailure(
+   if (disable_ui_for_tests() || skip_post_install_ui_)
+     return;
+
++#if BUILDFLAG(IS_ANDROID)
++  auto* web_contents = extensions::android_tabs::Active(
++      extensions::android_tabs::Current(profile_, false, nullptr));
++#else
+   Browser* browser = chrome::FindLastActiveWithProfile(profile_);
+   if (!browser)  // Can be nullptr in unittests.
+     return;
+   WebContents* web_contents =
+       browser->tab_strip_model()->GetActiveWebContents();
++#endif
+   if (!web_contents)
+     return;
+   InstallationErrorInfoBarDelegate::Create(
+@@ -214,11 +224,18 @@ void ExtensionInstallUIDefault::SetSkipPostInstallUI(bool skip_ui) {
+ }
+
+ gfx::NativeWindow ExtensionInstallUIDefault::GetDefaultInstallDialogParent() {
++#if BUILDFLAG(IS_ANDROID)
++  auto* contents = extensions::android_tabs::Active(
++      extensions::android_tabs::Current(profile_, false, nullptr));
++  if (contents)
++    return contents->GetTopLevelNativeWindow();
++#else
+   Browser* browser = chrome::FindLastActiveWithProfile(profile_);
+   if (browser) {
+     content::WebContents* contents =
+         browser->tab_strip_model()->GetActiveWebContents();
+     return contents->GetTopLevelNativeWindow();
+   }
++#endif
+   return nullptr;
+ }

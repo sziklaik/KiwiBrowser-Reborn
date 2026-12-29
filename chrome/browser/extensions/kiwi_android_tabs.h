@@ -13,11 +13,17 @@
 
 namespace extensions::android_tabs {
 
+inline bool IsTabbed(TabModel* model) {
+  return model &&
+         model->activity_type() == chrome::android::ActivityType::kTabbed;
+}
+
 // Custom tabs, WebAPKs and other app-owned activities are not browser windows.
 // The caller supplies Chrome's per-extension incognito authorization.
-inline bool CanAccess(TabModel* model, Profile* profile, bool include_incognito) {
-  if (!model || !profile ||
-      model->activity_type() != chrome::android::ActivityType::kTabbed)
+inline bool CanAccess(TabModel* model,
+                      Profile* profile,
+                      bool include_incognito) {
+  if (!profile || !IsTabbed(model))
     return false;
   Profile* owner = model->GetProfile();
   if (!owner)
@@ -50,8 +56,7 @@ inline TabModel* Find(const content::WebContents* tab,
   // rescanning every preceding tab in a large window.
   if (known_index >= 0) {
     for (auto* model : TabModelList::models()) {
-      if (model && model->activity_type() == chrome::android::ActivityType::kTabbed &&
-          At(model, known_index) == tab) {
+      if (IsTabbed(model) && At(model, known_index) == tab) {
         if (index)
           *index = known_index;
         return model;
@@ -59,7 +64,7 @@ inline TabModel* Find(const content::WebContents* tab,
     }
   }
   for (auto* model : TabModelList::models()) {
-    if (!model || model->activity_type() != chrome::android::ActivityType::kTabbed)
+    if (!IsTabbed(model))
       continue;
     for (int i = 0; i < model->GetTabCount(); ++i) {
       if (At(model, i) == tab) {
@@ -88,7 +93,7 @@ inline TabModel* Current(Profile* profile,
     if (sender->GetBrowserContext() != profile)
       return nullptr;
     for (auto* model : TabModelList::models()) {
-      if (!model || model->activity_type() == chrome::android::ActivityType::kTabbed)
+      if (!model || IsTabbed(model))
         continue;
       for (int i = 0; i < model->GetTabCount(); ++i) {
         if (model->GetWebContentsAt(i) == sender)
@@ -100,7 +105,8 @@ inline TabModel* Current(Profile* profile,
   TabModel* focused = nullptr;
   int visible_count = 0;
   for (auto* model : TabModelList::models()) {
-    if (!CanAccess(model, profile, include_incognito) || !model->IsActiveModel())
+    if (!CanAccess(model, profile, include_incognito) ||
+        !model->IsActiveModel())
       continue;
     auto* tab = Active(model);
     if (!tab || tab->GetVisibility() != content::Visibility::VISIBLE)

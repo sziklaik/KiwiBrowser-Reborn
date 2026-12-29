@@ -228,7 +228,7 @@ index ba27802..9335fac 100644
 +#endif
  }  // namespace extensions
 diff --git a/chrome/browser/extensions/api/tabs/tabs_api.cc b/chrome/browser/extensions/api/tabs/tabs_api.cc
-index 1e23d1e..d8e2624 100644
+index 1e23d1e..b1bfb15 100644
 --- a/chrome/browser/extensions/api/tabs/tabs_api.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
 @@ -40,6 +40,10 @@
@@ -758,13 +758,15 @@ index 1e23d1e..d8e2624 100644
  bool TabsHighlightFunction::HighlightTab(TabStripModel* tabstrip,
                                           ui::ListSelectionModel* selection,
                                           absl::optional<size_t>* active_index,
-@@ -1451,11 +1702,29 @@ bool TabsHighlightFunction::HighlightTab(TabStripModel* tabstrip,
-
- TabsUpdateFunction::TabsUpdateFunction() : web_contents_(nullptr) {}
+@@ -1449,6 +1700,7 @@ bool TabsHighlightFunction::HighlightTab(TabStripModel* tabstrip,
+   return true;
+ }
 
 +#endif
+ TabsUpdateFunction::TabsUpdateFunction() : web_contents_(nullptr) {}
+
  ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
-   std::unique_ptr<tabs::Update::Params> params(
+@@ -1456,6 +1708,23 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
        tabs::Update::Params::Create(args()));
    EXTENSION_FUNCTION_VALIDATE(params.get());
 
