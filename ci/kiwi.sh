@@ -54,10 +54,14 @@ overlay() {
     # Copy only tracked source paths. Keep Chromium's root build files, DEPS
     # checkouts and all upstream files that the fork doesn't replace.
     git ls-files -z -- "${trees[@]}" | tar --null -T - -cf - | tar -xf - -C "$src"
-    # Apply only the reviewed M105 Android GN changes, with full context.
+    # Keep M105's matching tab list, switcher, menu dispatch and toolbar JNI.
+    # These paths stay in the fork for reference, but target older APIs.
+    git -C "$src" restore --source="$chromium" --worktree \
+        --pathspec-from-file="$repo/ci/chromium-java.txt"
     git -C "$src" apply "$repo/ci/android-extensions.patch"
     git -C "$src" apply "$repo/ci/kiwi-android.patch"
     git -C "$src" apply "$repo/ci/compile-fixes.patch"
+    git -C "$src" apply "$repo/ci/android-java.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }
