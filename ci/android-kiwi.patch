@@ -1,0 +1,1284 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+index c74b68a..4e39626 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+@@ -1806,5 +1806,6 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
+             String popup = AppMenuBridge.runAction(webContents, extensionId);
+             if (!popup.isEmpty()) {
+-                getCurrentTabCreator().launchUrl(popup, TabLaunchType.FROM_CHROME_UI);
++                getTabCreator(tab.isIncognito()).createNewTab(
++                        new LoadUrlParams(popup), TabLaunchType.FROM_CHROME_UI, tab);
+             }
+             return true;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelImpl.java
+index 0c7d65a..f21094a 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelImpl.java
+@@ -72,4 +72,6 @@ public class TabModelImpl extends TabModelJniBridge {
+      */
+     private int mIndex = INVALID_TAB_INDEX;
++    // Positions change when tabs are moved or closed, even while a popup is open.
++    private int mLastNonExtensionTabId = Tab.INVALID_TAB_ID;
+     private boolean mActive;
+
+@@ -545,4 +547,6 @@ public class TabModelImpl extends TabModelJniBridge {
+         try {
+             TraceEvent.begin("TabModelImpl.setIndex");
++            Tab previous = TabModelUtils.getCurrentTab(this);
++            if (isNonExtensionTab(previous)) mLastNonExtensionTabId = previous.getId();
+             int lastId = getLastId(type);
+
+@@ -705,4 +709,24 @@ public class TabModelImpl extends TabModelJniBridge {
+     }
+
++    private boolean isNonExtensionTab(@Nullable Tab tab) {
++        if (tab == null || tab.isClosing() || tab.isIncognito() != isIncognito()) return false;
++        String url = tab.getUrl().getSpec();
++        return !url.isEmpty() && !url.startsWith("chrome-extension://")
++                && !url.startsWith("kiwi-extension://");
++    }
++
++    @Override
++    protected int getLastNonExtensionActiveIndex() {
++        Tab current = TabModelUtils.getCurrentTab(this);
++        if (current == null || current.isClosing()) return INVALID_TAB_INDEX;
++        if (isNonExtensionTab(current)) return index();
++        if (mLastNonExtensionTabId == Tab.INVALID_TAB_ID
++                || CriticalPersistedTabData.from(current).getParentId() != mLastNonExtensionTabId) {
++            return INVALID_TAB_INDEX;
++        }
++        int last = TabModelUtils.getTabIndexById(this, mLastNonExtensionTabId);
++        return last >= 0 && isNonExtensionTab(getTabAt(last)) ? last : INVALID_TAB_INDEX;
++    }
++
+     @Override
+     @Nullable
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java
+index d05d898..afabebc 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/TabModelJniBridge.java
+@@ -141,4 +141,9 @@ public abstract class TabModelJniBridge implements TabModel {
+             boolean persistParentage, boolean isRendererInitiated);
+
++    @CalledByNative
++    protected int getLastNonExtensionActiveIndex() {
++        return index();
++    }
++
+     @CalledByNative
+     @Nullable
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index 2600c89..9d3a68c 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -521,4 +521,6 @@ are declared in tools/grit/grit_rule.gni.
+           Search results for '<ph name="SEARCH_TEXT">$1<ex>cookies</ex></ph>'
+         </message>
++      </if>
++      <if expr="not is_android or enable_extensions">
+         <message name="IDS_SEARCH_RESULTS_SINGULAR" desc="Message announced to screenreader users when searching completes and results are showing.">
+           1 result for '<ph name="SEARCH_TEXT">$1<ex>cookies</ex></ph>'
+@@ -536,4 +538,6 @@ are declared in tools/grit/grit_rule.gni.
+           No search results found
+         </message>
++      </if>
++      <if expr="not is_android">
+         <if expr="is_macosx">
+           <message name="IDS_SHOW_BUBBLE_INACTIVE_DESCRIPTION" is_accessibility_with_no_ui="true" desc="Message announced to screen reader users when an inactive bubble gets shown.">
+@@ -8770,4 +8774,6 @@ Check your passwords anytime in <ph name="GOOGLE_PASSWORD_MANAGER">$1<ex>Google
+         </message>
+
++      </if>
++      <if expr="not is_android or enable_extensions">
+         <!-- Extension settings -->
+         <message name="IDS_MANAGE_EXTENSIONS_SETTING_WINDOWS_TITLE" desc="Title that appears in the dialogue title bar for manage extensions settings">
+diff --git a/chrome/browser/extensions/api/developer_private/developer_private_api.cc b/chrome/browser/extensions/api/developer_private/developer_private_api.cc
+index be44d5c..81ff28c 100644
+--- a/chrome/browser/extensions/api/developer_private/developer_private_api.cc
++++ b/chrome/browser/extensions/api/developer_private/developer_private_api.cc
+@@ -14,4 +14,12 @@
+ #include <vector>
+
++#if BUILDFLAG(IS_ANDROID)
++#include "base/android/content_uri_utils.h"
++#include "base/files/scoped_temp_dir.h"
++#include "base/strings/string_util.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/task/task_runner_util.h"
++#include "extensions/browser/install/crx_install_error.h"
++#endif
+ #include "base/bind.h"
+ #include "base/files/file_util.h"
+@@ -161,4 +169,39 @@ ExtensionService* GetExtensionService(content::BrowserContext* context) {
+ }
+
++#if BUILDFLAG(IS_ANDROID)
++// The provider's display name is untrusted. Use it for type selection only.
++// CopyFile opens content:// via OpenContentUriForRead on Android.
++base::FilePath StageExtensionArchive(const base::FilePath& source,
++                                     const base::FilePath& profile_dir) {
++  std::string name = source.BaseName().value();
++  if (source.IsContentUri()) {
++    std::u16string display_name;
++    if (!base::MaybeGetFileDisplayName(source, &display_name))
++      return {};
++    name = base::UTF16ToUTF8(display_name);
++  }
++  const char* file = nullptr;
++  if (base::EndsWith(name, ".zip", base::CompareCase::INSENSITIVE_ASCII))
++    file = "extension.zip";
++  else if (base::EndsWith(name, ".crx", base::CompareCase::INSENSITIVE_ASCII))
++    file = "extension.crx";
++  else if (base::EndsWith(name, ".user.js", base::CompareCase::INSENSITIVE_ASCII))
++    file = "extension.user.js";
++  if (!file || profile_dir.empty())
++    return {};
++  base::ScopedTempDir staging;
++  if (!staging.CreateUniqueTempDirUnderPath(
++          profile_dir.AppendASCII("Unpacked Extensions")))
++    return {};
++  auto copy = staging.GetPath().AppendASCII(file);
++  if (!base::CopyFile(source, copy))
++    return {};
++  if (copy.MatchesExtension(".zip") &&
++      !base::CreateDirectory(staging.GetPath().AppendASCII("source")))
++    return {};
++  return staging.Take().AppendASCII(file);
++}
++#endif
++
+ std::string ReadFileToString(const base::FilePath& path) {
+   std::string data;
+@@ -1190,4 +1233,13 @@ ExtensionFunction::ResponseAction DeveloperPrivateLoadUnpackedFunction::Run() {
+                     *params->options->populate_error;
+
++#if BUILDFLAG(IS_ANDROID)
++  // Android grants read access through its picker, never via a caller path.
++  if (!CanInstallArchive())
++    return RespondNow(Error("Extension installation is not available."));
++  if (!ShowPicker(ui::SelectFileDialog::SELECT_OPEN_FILE, std::u16string(),
++                  ui::SelectFileDialog::FileTypeInfo(), 0)) {
++    return RespondNow(Error(kCouldNotShowSelectFileDialogError));
++  }
++#else
+   if (params->options && params->options->retry_guid) {
+     DeveloperPrivateAPI* api = DeveloperPrivateAPI::Get(browser_context());
+@@ -1219,4 +1271,5 @@ ExtensionFunction::ResponseAction DeveloperPrivateLoadUnpackedFunction::Run() {
+   }
+
++#endif
+   AddRef();  // Balanced in FileSelected / FileSelectionCanceled.
+   return RespondLater();
+@@ -1225,4 +1278,19 @@ ExtensionFunction::ResponseAction DeveloperPrivateLoadUnpackedFunction::Run() {
+ void DeveloperPrivateLoadUnpackedFunction::FileSelected(
+     const base::FilePath& path) {
++#if BUILDFLAG(IS_ANDROID)
++  if (!CanInstallArchive() || path.empty()) {
++    Respond(Error("Cannot open the selected extension."));
++  } else if (!base::PostTaskAndReplyWithResult(
++                 GetOneShotFileTaskRunner(base::TaskPriority::USER_VISIBLE).get(),
++                 FROM_HERE,
++                 base::BindOnce(&StageExtensionArchive, path,
++                                browser_context()->GetPath()),
++                 base::BindOnce(
++                     &DeveloperPrivateLoadUnpackedFunction::OnArchiveStaged,
++                     this))) {
++    Respond(Error("Could not read the selected extension."));
++  }
++
++#else
+   scoped_refptr<UnpackedInstaller> installer(
+       UnpackedInstaller::Create(GetExtensionService(browser_context())));
+@@ -1235,7 +1303,84 @@ void DeveloperPrivateLoadUnpackedFunction::FileSelected(
+                   ->AddUnpackedPath(GetSenderWebContents(), path);
+
++#endif
+   Release();  // Balanced in Run().
+ }
+
++#if BUILDFLAG(IS_ANDROID)
++bool DeveloperPrivateLoadUnpackedFunction::CanInstallArchive() {
++  auto* context = browser_context();
++  auto* sender = context ? GetSenderWebContents() : nullptr;
++  if (!sender || sender->IsBeingDestroyed() ||
++      sender->GetBrowserContext() != context || context->IsOffTheRecord())
++    return false;
++  auto* profile = Profile::FromBrowserContext(context);
++  return !profile->IsChild() && !profile->IsGuestSession() &&
++         profile->GetPrefs()->GetBoolean(prefs::kExtensionsUIDeveloperMode) &&
++         !ExtensionManagementFactory::GetForBrowserContext(context)
++              ->BlocklistedByDefault() &&
++         GetExtensionService(context);
++}
++
++void DeveloperPrivateLoadUnpackedFunction::OnArchiveStaged(
++    base::FilePath archive) {
++  staged_archive_ = archive;
++  if (archive.empty() || !CanInstallArchive()) {
++    Respond(Error("Select a readable .zip, .crx or .user.js extension file."));
++    return;
++  }
++  if (archive.MatchesExtension(".zip")) {
++    ZipFileInstaller::Create(
++        GetExtensionFileTaskRunner(),
++        base::BindOnce(&DeveloperPrivateLoadUnpackedFunction::OnArchiveUnzipped,
++                       this))
++        ->LoadFromZipFileInDir(archive, archive.DirName().AppendASCII("source"));
++    return;
++  }
++
++  auto installer = CrxInstaller::Create(
++      GetExtensionService(browser_context()),
++      std::make_unique<ExtensionInstallPrompt>(GetSenderWebContents()));
++  installer->set_error_on_unsupported_requirements(true);
++  installer->set_off_store_install_allow_reason(
++      CrxInstaller::OffStoreInstallAllowedFromSettingsPage);
++  installer->set_install_immediately(true);
++  installer->set_installer_callback(base::BindOnce(
++      [](scoped_refptr<DeveloperPrivateLoadUnpackedFunction> self,
++         const absl::optional<CrxInstallError>& error) {
++        if (error) {
++          self->Respond(self->Error(error->message().empty()
++                                  ? std::string("Installation failed.")
++                                  : base::UTF16ToUTF8(error->message())));
++        } else {
++          self->Respond(self->NoArguments());
++        }
++      },
++      base::WrapRefCounted(this)));
++  if (archive.MatchesExtension(".crx"))
++    installer->InstallCrx(archive);
++  else
++    installer->InstallUserScript(archive, net::FilePathToFileURL(archive));
++}
++
++void DeveloperPrivateLoadUnpackedFunction::OnArchiveUnzipped(
++    const base::FilePath& archive,
++    const base::FilePath& root,
++    const std::string& error) {
++  const auto source = staged_archive_.DirName().AppendASCII("source");
++  if (archive != staged_archive_ || !error.empty() || root.empty() ||
++      (root != source && !source.IsParent(root)) || !CanInstallArchive()) {
++    Respond(Error(error.empty() ? std::string("Cannot load this extension.")
++                                : error));
++    return;
++  }
++  auto installer =
++      UnpackedInstaller::Create(GetExtensionService(browser_context()));
++  installer->set_be_noisy_on_failure(!fail_quietly_);
++  installer->set_completion_callback(base::BindOnce(
++      &DeveloperPrivateLoadUnpackedFunction::OnLoadComplete, this));
++  installer->Load(root);
++}
++#endif
++
+ void DeveloperPrivateLoadUnpackedFunction::FileSelectionCanceled() {
+   // This isn't really an error, but we should keep it like this for
+@@ -1249,4 +1394,9 @@ void DeveloperPrivateLoadUnpackedFunction::OnLoadComplete(
+     const base::FilePath& file_path,
+     const std::string& error) {
++#if BUILDFLAG(IS_ANDROID)
++  keep_unpacked_ = extension != nullptr;
++  // A retry requires a fresh picker grant, not the private staging path.
++  populate_error_ = false;
++#endif
+   if (extension || !populate_error_) {
+     Respond(extension ? NoArguments() : Error(error));
+@@ -1459,5 +1609,19 @@ DeveloperPrivatePackDirectoryFunction::
+ ~DeveloperPrivatePackDirectoryFunction() {}
+
+-DeveloperPrivateLoadUnpackedFunction::~DeveloperPrivateLoadUnpackedFunction() {}
++DeveloperPrivateLoadUnpackedFunction::~DeveloperPrivateLoadUnpackedFunction() {
++#if BUILDFLAG(IS_ANDROID)
++  if (!staged_archive_.empty()) {
++    // Successful ZIP installs continue to load from the private source folder.
++    // CRX and user-script installs have their own managed copies.
++    GetExtensionFileTaskRunner()->PostTask(
++        FROM_HERE, base::BindOnce(
++                       [](base::FilePath path) {
++                         base::DeletePathRecursively(path);
++                       },
++                       keep_unpacked_ ? staged_archive_
++                                      : staged_archive_.DirName()));
++  }
++#endif
++}
+
+ ExtensionFunction::ResponseAction DeveloperPrivateLoadDirectoryFunction::Run() {
+@@ -1893,4 +2057,9 @@ DeveloperPrivateOpenDevToolsFunction::Run() {
+     return RespondNow(Error(kNoSuchRendererError));
+
++#if BUILDFLAG(IS_ANDROID)
++  if (!devtools_util::InspectAndroidExtensionPage(web_contents, profile))
++    return RespondNow(Error("No local inspector for this extension page."));
++  return RespondNow(NoArguments());
++#else
+   // If we include a url, we should inspect it specifically (and not just the
+   // render frame).
+@@ -1922,4 +2091,5 @@ DeveloperPrivateOpenDevToolsFunction::Run() {
+       web_contents));  // Not through direct user gesture.
+   return RespondNow(NoArguments());
++#endif
+ }
+
+diff --git a/chrome/browser/extensions/api/developer_private/developer_private_api.h b/chrome/browser/extensions/api/developer_private/developer_private_api.h
+index 4e42b62..89b3003 100644
+--- a/chrome/browser/extensions/api/developer_private/developer_private_api.h
++++ b/chrome/browser/extensions/api/developer_private/developer_private_api.h
+@@ -10,4 +10,6 @@
+
+ #include "base/files/file.h"
++
++#include "build/build_config.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+@@ -554,4 +556,14 @@ class DeveloperPrivateLoadUnpackedFunction
+   void FileSelectionCanceled() override;
+
++#if BUILDFLAG(IS_ANDROID)
++  bool CanInstallArchive();
++  void OnArchiveStaged(base::FilePath archive);
++  void OnArchiveUnzipped(const base::FilePath& archive,
++                         const base::FilePath& root,
++                         const std::string& error);
++  base::FilePath staged_archive_;
++  bool keep_unpacked_ = false;
++#endif
++
+   // Callback for the UnpackedLoader.
+   void OnLoadComplete(const Extension* extension,
+diff --git a/chrome/browser/extensions/api/developer_private/entry_picker.cc b/chrome/browser/extensions/api/developer_private/entry_picker.cc
+index 38eb490..f36fa40 100644
+--- a/chrome/browser/extensions/api/developer_private/entry_picker.cc
++++ b/chrome/browser/extensions/api/developer_private/entry_picker.cc
+@@ -5,4 +5,6 @@
+ #include "chrome/browser/extensions/api/developer_private/entry_picker.h"
+
++#include "build/build_config.h"
++
+ #include "base/bind.h"
+ #include "base/files/file_path.h"
+@@ -58,4 +60,14 @@ EntryPicker::EntryPicker(EntryPickerClient* client,
+       nullptr;
+
++#if BUILDFLAG(IS_ANDROID)
++  // The Android picker dereferences its WindowAndroid.
++  if (!owning_window) {
++    content::GetUIThreadTaskRunner({})->PostTask(
++        FROM_HERE,
++        base::BindOnce(&EntryPicker::FileSelectionCanceled,
++                       base::Unretained(this), static_cast<void*>(nullptr)));
++    return;
++  }
++#endif
+   select_file_dialog_->SelectFile(picker_type,
+                                   select_title,
+diff --git a/chrome/browser/extensions/api/developer_private/show_permissions_dialog_helper.cc b/chrome/browser/extensions/api/developer_private/show_permissions_dialog_helper.cc
+index cc28d5b..9d328c2 100644
+--- a/chrome/browser/extensions/api/developer_private/show_permissions_dialog_helper.cc
++++ b/chrome/browser/extensions/api/developer_private/show_permissions_dialog_helper.cc
+@@ -5,4 +5,6 @@
+ #include "chrome/browser/extensions/api/developer_private/show_permissions_dialog_helper.h"
+
++#include "build/build_config.h"
++
+ #include <memory>
+ #include <utility>
+@@ -35,4 +37,5 @@ void ShowPermissionsDialogHelper::Show(content::BrowserContext* browser_context,
+   Profile* profile = Profile::FromBrowserContext(browser_context);
+
++#if !BUILDFLAG(IS_ANDROID)
+   // Show the new-style extensions dialog when it is available. It is currently
+   // unavailable by default on Mac.
+@@ -42,4 +45,5 @@ void ShowPermissionsDialogHelper::Show(content::BrowserContext* browser_context,
+     return;  // All done.
+   }
++#endif
+
+   // ShowPermissionsDialogHelper manages its own lifetime.
+diff --git a/chrome/browser/extensions/api/extension_action/extension_action_api.cc b/chrome/browser/extensions/api/extension_action/extension_action_api.cc
+index bb6e800..59aea72 100644
+--- a/chrome/browser/extensions/api/extension_action/extension_action_api.cc
++++ b/chrome/browser/extensions/api/extension_action/extension_action_api.cc
+@@ -5,4 +5,6 @@
+ #include "chrome/browser/extensions/api/extension_action/extension_action_api.h"
+
++#include "build/build_config.h"
++
+ #include <stddef.h>
+
+@@ -20,4 +22,9 @@
+ #include "base/threading/thread_task_runner_handle.h"
+ #include "base/values.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#include "extensions/browser/extension_action.h"
++#include "extensions/common/extension.h"
++#endif
+ #include "chrome/browser/extensions/extension_action_runner.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
+@@ -72,4 +79,43 @@ constexpr char kNoActivePopup[] =
+ bool g_report_error_for_invisible_icon = false;
+
++#if BUILDFLAG(IS_ANDROID)
++std::string OpenAndroidPopup(ExtensionFunction* function, int window_id) {
++  auto* profile = Profile::FromBrowserContext(function->browser_context());
++  auto* model = android_tabs::Current(
++      profile, function->include_incognito_information(), nullptr);
++  auto* page = android_tabs::Active(model);
++  if (!page || (window_id != extension_misc::kCurrentWindowId &&
++                window_id != model->GetSessionId().id()))
++    return kNoActiveWindowFound;
++  const auto* extension = function->extension();
++  if (!extension || (model->IsOffTheRecord() &&
++                     !util::IsIncognitoEnabled(extension->id(), profile)))
++    return kNoActivePopup;
++  auto* manager = ExtensionActionManager::Get(model->GetProfile());
++  auto* action = manager ? manager->GetExtensionAction(*extension) : nullptr;
++  const int tab_id = ExtensionTabUtil::GetTabId(page);
++  if (!action || tab_id < 0 || !action->GetIsVisibleIgnoringDeclarative(tab_id))
++    return kNoActivePopup;
++  const GURL popup = action->GetPopupUrl(tab_id);
++  if (!popup.is_valid() || !popup.SchemeIs("chrome-extension") ||
++      popup.host() != extension->id() ||
++      page->GetLastCommittedURL().EqualsIgnoringRef(popup))
++    return kNoActivePopup;
++
++  // API-triggered popups never grant activeTab on their own.
++  ExtensionTabUtil::OpenTabParams params;
++  params.window_id = std::make_unique<int>(model->GetSessionId().id());
++  params.opener_tab_id = std::make_unique<int>(tab_id);
++  params.url = std::make_unique<std::string>(popup.spec());
++  params.active = std::make_unique<bool>(true);
++  std::string error;
++  std::unique_ptr<base::DictionaryValue> result(
++      ExtensionTabUtil::OpenTab(function, params, function->user_gesture(), &error));
++  if (!result && error.empty())
++    return kFailedToOpenPopupGenericError;
++  return result ? std::string() : error;
++}
++
++#else
+ // Returns the browser that was last active in the given `profile`, optionally
+ // also checking the incognito profile.
+@@ -142,4 +188,5 @@ bool OpenPopupInBrowser(Browser& browser,
+ }
+
++#endif
+ }  // namespace
+
+@@ -612,8 +659,13 @@ ExtensionFunction::ResponseAction ActionGetUserSettingsFunction::Run() {
+   DCHECK_EQ(ActionInfo::TYPE_ACTION, action->action_type());
+
++#if BUILDFLAG(IS_ANDROID)
++  // Android offers extension actions in its app menu.
++  const bool is_pinned = false;
++#else
+   const bool is_pinned =
+       ToolbarActionsModel::Get(Profile::FromBrowserContext(browser_context()))
+           ->IsActionPinned(extension_id());
+
++#endif
+   // TODO(devlin): Today, no action APIs are compiled. Unfortunately, this
+   // means we miss out on the compiled types, which would be rather helpful
+@@ -648,4 +700,10 @@ ExtensionFunction::ResponseAction ActionOpenPopupFunction::Run() {
+   }
+
++#if BUILDFLAG(IS_ANDROID)
++  std::string error = OpenAndroidPopup(this, window_id);
++  if (!error.empty())
++    return RespondNow(Error(std::move(error)));
++  return RespondNow(NoArguments());
++#else
+   Browser* browser = nullptr;
+   Profile* profile = Profile::FromBrowserContext(browser_context());
+@@ -680,4 +738,5 @@ ExtensionFunction::ResponseAction ActionOpenPopupFunction::Run() {
+   // kept alive by the ref-count owned by the ShowPopupCallback.
+   return RespondLater();
++#endif
+ }
+
+@@ -707,4 +766,10 @@ BrowserActionOpenPopupFunction::~BrowserActionOpenPopupFunction() = default;
+
+ ExtensionFunction::ResponseAction BrowserActionOpenPopupFunction::Run() {
++#if BUILDFLAG(IS_ANDROID)
++  std::string error = OpenAndroidPopup(this, extension_misc::kCurrentWindowId);
++  if (!error.empty())
++    return RespondNow(Error(std::move(error)));
++  return RespondNow(NoArguments());
++#else
+   // We only allow the popup in the active window.
+   Profile* profile = Profile::FromBrowserContext(browser_context());
+@@ -740,4 +805,5 @@ ExtensionFunction::ResponseAction BrowserActionOpenPopupFunction::Run() {
+       base::Seconds(10));
+   return RespondLater();
++#endif
+ }
+
+diff --git a/chrome/browser/extensions/api/tabs/tabs_api.cc b/chrome/browser/extensions/api/tabs/tabs_api.cc
+index b1bfb15..0890254 100644
+--- a/chrome/browser/extensions/api/tabs/tabs_api.cc
++++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
+@@ -43,4 +43,6 @@
+ #if BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/ui/android/tab_model/tab_model_jni_bridge.h"
++#include "extensions/browser/extension_action.h"
++#include "extensions/browser/extension_action_manager.h"
+ #include "chrome/browser/extensions/kiwi_android_tabs.h"
+ #endif
+@@ -230,4 +232,34 @@ TabModel* ResolveAndroidWindow(ExtensionFunction* function, int window_id) {
+   return android_tabs::ById(profile, include_incognito, window_id);
+ }
++
++// A Kiwi action popup occupies a tab. Only that popup may treat the page
++// that opened it as active. Do not change window focus or captureVisibleTab.
++int ActivePageIndex(ExtensionFunction* function, TabModel* model) {
++  if (!model)
++    return -1;
++  const int index = model->GetActiveIndex();
++  auto* sender = android_tabs::At(model, index);
++  const Extension* extension = function->extension();
++  if (!extension || !sender || sender != function->GetSenderWebContents())
++    return index;
++  const GURL& url = sender->GetLastCommittedURL();
++  if (!url.SchemeIs("chrome-extension") || url.host() != extension->id())
++    return index;
++  int previous = TabModelJniBridge::GetLastNonExtensionActiveIndex(model);
++  auto* page = android_tabs::At(model, previous);
++  if (!page || page == sender)
++    return index;
++  auto* actions = ExtensionActionManager::Get(model->GetProfile());
++  auto* action = actions ? actions->GetExtensionAction(*extension) : nullptr;
++  if (!action || !action->GetPopupUrl(ExtensionTabUtil::GetTabId(page))
++                      .EqualsIgnoringRef(url))
++    return index;
++  return previous;
++}
++
++WebContents* ActivePage(ExtensionFunction* function) {
++  auto* model = ResolveAndroidWindow(function, extension_misc::kCurrentWindowId);
++  return android_tabs::At(model, ActivePageIndex(function, model));
++}
+ #endif
+
+@@ -248,6 +280,5 @@ content::WebContents* GetTabsAPIDefaultWebContents(ExtensionFunction* function,
+   } else {
+ #if BUILDFLAG(IS_ANDROID)
+-    web_contents = android_tabs::Active(
+-        ResolveAndroidWindow(function, extension_misc::kCurrentWindowId));
++    web_contents = ActivePage(function);
+     if (!web_contents && error)
+       *error = tabs_constants::kNoSelectedTabError;
+@@ -1157,10 +1188,12 @@ ExtensionFunction::ResponseAction TabsGetSelectedFunction::Run() {
+ #if BUILDFLAG(IS_ANDROID)
+   auto* model = ResolveAndroidWindow(this, window_id);
+-  auto* contents = android_tabs::Active(model);
++  int index = ActivePageIndex(this, model);
++  auto* contents = android_tabs::At(model, index);
+   if (!contents)
+     return RespondNow(Error(tabs_constants::kNoSelectedTabError));
+-  return RespondNow(ArgumentList(tabs::Get::Results::Create(
+-      *CreateTabObjectHelper(contents, extension(), source_context_type(),
+-                             nullptr, model->GetActiveIndex()))));
++  auto tab = CreateTabObjectHelper(contents, extension(), source_context_type(),
++                                   nullptr, index);
++  tab->active = tab->highlighted = tab->selected = true;
++  return RespondNow(ArgumentList(tabs::Get::Results::Create(*tab)));
+ #else
+   Browser* browser = NULL;
+@@ -1278,4 +1311,5 @@ ExtensionFunction::ResponseAction TabsQueryFunction::Run() {
+          window_type != tabs_constants::kWindowTypeValueNormal))
+       continue;
++    const int active_index = ActivePageIndex(this, model);
+     TabStripModel* tab_strip = nullptr;
+     for (int i = 0; i < model->GetTabCount(); ++i) {
+@@ -1338,5 +1372,5 @@ ExtensionFunction::ResponseAction TabsQueryFunction::Run() {
+
+ #if BUILDFLAG(IS_ANDROID)
+-      const bool active = i == model->GetActiveIndex();
++      const bool active = i == active_index;
+       const auto& query = params->query_info;
+       if (!MatchesBool(query.highlighted.get(), active) ||
+@@ -1449,8 +1483,10 @@ ExtensionFunction::ResponseAction TabsQueryFunction::Run() {
+       }
+
+-      result.Append(base::Value::FromUniquePtrValue(
+-          CreateTabObjectHelper(web_contents, extension(),
+-                                source_context_type(), tab_strip, i)
+-              ->ToValue()));
++      auto tab = CreateTabObjectHelper(web_contents, extension(),
++                                       source_context_type(), tab_strip, i);
++#if BUILDFLAG(IS_ANDROID)
++      tab->active = tab->highlighted = tab->selected = active;
++#endif
++      result.Append(base::Value::FromUniquePtrValue(tab->ToValue()));
+     }
+   }
+@@ -2760,6 +2796,5 @@ ExecuteCodeFunction::InitResult ExecuteCodeInTabFunction::Init() {
+   if (tab_id == -1) {
+ #if BUILDFLAG(IS_ANDROID)
+-    auto* tab = android_tabs::Active(
+-        ResolveAndroidWindow(this, extension_misc::kCurrentWindowId));
++    auto* tab = ActivePage(this);
+     if (!tab || (tab_id = ExtensionTabUtil::GetTabId(tab)) < 0)
+       return set_init_result_error(tabs_constants::kNoTabInBrowserWindowError);
+diff --git a/chrome/browser/extensions/api/web_navigation/web_navigation_api.cc b/chrome/browser/extensions/api/web_navigation/web_navigation_api.cc
+index 3ffd1eb..ca8f218 100644
+--- a/chrome/browser/extensions/api/web_navigation/web_navigation_api.cc
++++ b/chrome/browser/extensions/api/web_navigation/web_navigation_api.cc
+@@ -11,4 +11,8 @@
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_api_constants.h"
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_api_helpers.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/android/tab_android.h"
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#endif
+ #include "chrome/browser/extensions/extension_tab_util.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -61,4 +65,44 @@ void WebNavigationEventRouter::PendingWebContents::WebContentsDestroyed() {
+ }
+
++#if BUILDFLAG(IS_ANDROID)
++WebNavigationEventRouter::WebNavigationEventRouter(Profile* profile)
++    : profile_(profile) {
++  TabModelList::AddObserver(this);
++  OnTabModelAdded();
++}
++
++WebNavigationEventRouter::~WebNavigationEventRouter() {
++  TabModelList::RemoveObserver(this);
++  for (auto* model : TabModelList::models()) {
++    if (observed_models_.count(model->GetSessionId().id()))
++      model->RemoveObserver(this);
++  }
++}
++
++void WebNavigationEventRouter::OnTabModelAdded() {
++  for (auto* model : TabModelList::models()) {
++    if (android_tabs::CanAccess(model, profile_, true) &&
++        observed_models_.insert(model->GetSessionId().id()).second)
++      model->AddObserver(this);
++  }
++}
++
++void WebNavigationEventRouter::OnTabModelRemoved() {
++  std::set<int> live;
++  for (auto* model : TabModelList::models()) {
++    int id = model->GetSessionId().id();
++    if (observed_models_.count(id))
++      live.insert(id);
++  }
++  observed_models_.swap(live);
++}
++
++void WebNavigationEventRouter::DidAddTab(TabAndroid* tab,
++                                         TabModel::TabLaunchType type) {
++  if (tab && tab->web_contents())
++    TabAdded(tab->web_contents());
++}
++
++#else
+ WebNavigationEventRouter::WebNavigationEventRouter(Profile* profile)
+     : profile_(profile), browser_tab_strip_tracker_(this, this) {
+@@ -102,4 +146,5 @@ void WebNavigationEventRouter::OnTabStripModelChanged(
+ }
+
++#endif
+ void WebNavigationEventRouter::RecordNewWebContents(
+     content::WebContents* source_web_contents,
+@@ -346,8 +391,13 @@ void WebNavigationTabObserver::DidOpenRequestedURL(
+     return;
+
++#if BUILDFLAG(IS_ANDROID)
++  bool new_contents_is_present_in_tabstrip =
++      android_tabs::Find(new_contents, nullptr) != nullptr;
++#else
+   TabStripModel* ignored_tab_strip_model = nullptr;
+   int ignored_tab_index = -1;
+   bool new_contents_is_present_in_tabstrip = ExtensionTabUtil::GetTabStripModel(
+       new_contents, &ignored_tab_strip_model, &ignored_tab_index);
++#endif
+   router->RecordNewWebContents(
+       web_contents(), source_render_frame_host->GetProcess()->GetID(),
+diff --git a/chrome/browser/extensions/api/web_navigation/web_navigation_api.h b/chrome/browser/extensions/api/web_navigation/web_navigation_api.h
+index be0a64d..8a9cf56 100644
+--- a/chrome/browser/extensions/api/web_navigation/web_navigation_api.h
++++ b/chrome/browser/extensions/api/web_navigation/web_navigation_api.h
+@@ -13,7 +13,13 @@
+
+ #include "base/callback.h"
++
++#include "build/build_config.h"
+ #include "base/memory/raw_ptr.h"
+ #include "chrome/browser/extensions/api/web_navigation/frame_navigation_state.h"
+ #include "chrome/browser/profiles/profile.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/ui/android/tab_model/tab_model_list_observer.h"
++#include "chrome/browser/ui/android/tab_model/tab_model_observer.h"
++#endif
+ #include "chrome/browser/ui/browser_tab_strip_tracker.h"
+ #include "chrome/browser/ui/browser_tab_strip_tracker_delegate.h"
+@@ -92,6 +98,11 @@ class WebNavigationTabObserver
+
+ // Tracks new tab navigations and routes them as events to the extension system.
++#if BUILDFLAG(IS_ANDROID)
++class WebNavigationEventRouter : public TabModelListObserver,
++                                 public TabModelObserver {
++#else
+ class WebNavigationEventRouter : public TabStripModelObserver,
+                                  public BrowserTabStripTrackerDelegate {
++#endif
+  public:
+   explicit WebNavigationEventRouter(Profile* profile);
+@@ -155,4 +166,10 @@ class WebNavigationEventRouter : public TabStripModelObserver,
+   };
+
++#if BUILDFLAG(IS_ANDROID)
++  void OnTabModelAdded() override;
++  void OnTabModelRemoved() override;
++  void DidAddTab(TabAndroid* tab, TabModel::TabLaunchType type) override;
++
++#else
+   // BrowserTabStripTrackerDelegate implementation.
+   bool ShouldTrackBrowser(Browser* browser) override;
+@@ -164,4 +181,5 @@ class WebNavigationEventRouter : public TabStripModelObserver,
+       const TabStripSelectionChange& selection) override;
+
++#endif
+   // The method takes the details of such an event and creates a JSON formatted
+   // extension event from it.
+@@ -178,5 +196,9 @@ class WebNavigationEventRouter : public TabStripModelObserver,
+   raw_ptr<Profile> profile_;
+
++#if BUILDFLAG(IS_ANDROID)
++  std::set<int> observed_models_;
++#else
+   BrowserTabStripTracker browser_tab_strip_tracker_;
++#endif
+ };
+
+diff --git a/chrome/browser/extensions/chrome_process_manager_delegate.cc b/chrome/browser/extensions/chrome_process_manager_delegate.cc
+index e27edc2..4fb1aa2 100644
+--- a/chrome/browser/extensions/chrome_process_manager_delegate.cc
++++ b/chrome/browser/extensions/chrome_process_manager_delegate.cc
+@@ -32,5 +32,7 @@ namespace extensions {
+
+ ChromeProcessManagerDelegate::ChromeProcessManagerDelegate() {
++#if !BUILDFLAG(IS_ANDROID)
+   BrowserList::AddObserver(this);
++#endif
+   DCHECK(g_browser_process);
+   // The profile manager can be null in unit tests.
+@@ -52,5 +54,7 @@ ChromeProcessManagerDelegate::~ChromeProcessManagerDelegate() {
+       << "ChromeProcessManagerDelegate expects to be shut down during "
+          "BrowserProcess shutdown, after |g_browser_process| is set to null";
++#if !BUILDFLAG(IS_ANDROID)
+   BrowserList::RemoveObserver(this);
++#endif
+ }
+
+diff --git a/chrome/browser/extensions/devtools_util.cc b/chrome/browser/extensions/devtools_util.cc
+index 4e383e4..677e2da 100644
+--- a/chrome/browser/extensions/devtools_util.cc
++++ b/chrome/browser/extensions/devtools_util.cc
+@@ -6,4 +6,10 @@
+
+ #include "base/bind.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#include "chrome/common/pref_names.h"
++#include "components/prefs/pref_service.h"
++#include "content/public/browser/devtools_agent_host.h"
++#endif
+ #include "chrome/browser/devtools/devtools_window.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -22,9 +28,35 @@ namespace devtools_util {
+ namespace {
+
++#if BUILDFLAG(IS_ANDROID)
++bool OpenAndroidInspector(content::DevToolsAgentHost* host, Profile* profile) {
++  if (!profile || profile->IsOffTheRecord() || !host ||
++      host->GetBrowserContext() != profile ||
++      !profile->GetPrefs()->GetBoolean(prefs::kExtensionsUIDeveloperMode))
++    return false;
++  const GURL target = host->GetURL();
++  if (!target.SchemeIs("chrome-extension") ||
++      !ExtensionRegistry::Get(profile)->enabled_extensions().GetByID(target.host()))
++    return false;
++  const GURL frontend(host->GetFrontendURL());
++  if (!frontend.is_valid() || !frontend.SchemeIs("devtools") ||
++      frontend.host() != "devtools")
++    return false;
++  auto* model = android_tabs::Current(profile, false, nullptr);
++  return model && model->CreateNewTabForDevTools(frontend);
++}
++#endif
++
+ // Helper to inspect an ExtensionHost after it has been loaded.
+ void InspectExtensionHost(
+     std::unique_ptr<LazyContextTaskQueue::ContextInfo> context_info) {
++#if BUILDFLAG(IS_ANDROID)
++  if (context_info && context_info->web_contents)
++    InspectAndroidExtensionPage(
++        context_info->web_contents,
++        Profile::FromBrowserContext(context_info->browser_context));
++#else
+   if (context_info != nullptr)
+     DevToolsWindow::OpenDevToolsWindow(context_info->web_contents);
++#endif
+ }
+
+@@ -48,4 +80,14 @@ void InspectServiceWorkerBackgroundHelper(
+ }  // namespace
+
++#if BUILDFLAG(IS_ANDROID)
++bool InspectAndroidExtensionPage(content::WebContents* contents,
++                                 Profile* profile) {
++  if (!contents || contents->GetBrowserContext() != profile)
++    return false;
++  auto host = content::DevToolsAgentHost::GetOrCreateFor(contents);
++  return OpenAndroidInspector(host.get(), profile);
++}
++#endif
++
+ // Helper to inspect a service worker after it has been started.
+ void InspectServiceWorkerBackground(const Extension* extension,
+@@ -59,5 +101,11 @@ void InspectServiceWorkerBackground(const Extension* extension,
+             extension->GetResourceURL(
+                 BackgroundInfo::GetBackgroundServiceWorkerScript(extension))) {
++#if BUILDFLAG(IS_ANDROID)
++      if (host->GetBrowserContext() != profile)
++        continue;
++      OpenAndroidInspector(host.get(), profile);
++#else
+       DevToolsWindow::OpenDevToolsWindow(host, profile);
++#endif
+       break;
+     }
+diff --git a/chrome/browser/extensions/devtools_util.h b/chrome/browser/extensions/devtools_util.h
+index ad248b3..b2215f8 100644
+--- a/chrome/browser/extensions/devtools_util.h
++++ b/chrome/browser/extensions/devtools_util.h
+@@ -6,4 +6,12 @@
+ #define CHROME_BROWSER_EXTENSIONS_DEVTOOLS_UTIL_H_
+
++#include "build/build_config.h"
++
++#if BUILDFLAG(IS_ANDROID)
++namespace content {
++class WebContents;
++}
++#endif
++
+ class Profile;
+
+@@ -13,4 +21,9 @@ class Extension;
+ namespace devtools_util {
+
++#if BUILDFLAG(IS_ANDROID)
++bool InspectAndroidExtensionPage(content::WebContents* contents,
++                                 Profile* profile);
++#endif
++
+ // Open a dev tools window for the service worker background for the given
+ // extension.
+diff --git a/chrome/browser/extensions/extension_action_runner.cc b/chrome/browser/extensions/extension_action_runner.cc
+index 8e43633..63b1920 100644
+--- a/chrome/browser/extensions/extension_action_runner.cc
++++ b/chrome/browser/extensions/extension_action_runner.cc
+@@ -5,4 +5,6 @@
+ #include "chrome/browser/extensions/extension_action_runner.h"
+
++#include "build/build_config.h"
++
+ #include <memory>
+ #include <tuple>
+@@ -28,4 +30,10 @@
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/extensions/extensions_dialogs.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "base/strings/utf_string_conversions.h"
++#include "components/javascript_dialogs/app_modal_dialog_manager.h"
++#include "content/public/browser/javascript_dialog_manager.h"
++#include "extensions/browser/extension_registry.h"
++#endif
+ #include "components/crx_file/id_util.h"
+ #include "components/sessions/content/session_tab_helper.h"
+@@ -423,4 +431,33 @@ void ExtensionActionRunner::ShowReloadPageBubble(
+   }
+
++#if BUILDFLAG(IS_ANDROID)
++  auto* tab = web_contents();
++  if (!tab || tab->IsBeingDestroyed() || !tab->GetPrimaryMainFrame() ||
++      tab->GetVisibility() != content::Visibility::VISIBLE)
++    return;
++  auto* registry = ExtensionRegistry::Get(tab->GetBrowserContext());
++  if (!registry || extension_ids.empty())
++    return;
++  std::u16string message = update_permissions
++      ? u"Change site access and reload this page for these extensions?"
++      : u"Reload this page to run these extensions once?";
++  for (const auto& id : extension_ids) {
++    auto* extension = registry->enabled_extensions().GetByID(id);
++    if (!extension)
++      return;
++    message += u"\n" + base::UTF8ToUTF16(extension->name());
++  }
++  bool suppressed = false;
++  javascript_dialogs::AppModalDialogManager::GetInstance()->RunJavaScriptDialog(
++      tab, tab->GetPrimaryMainFrame(), content::JAVASCRIPT_DIALOG_TYPE_CONFIRM,
++      message, std::u16string(),
++      base::BindOnce(
++          [](base::OnceClosure accept, bool accepted, const std::u16string&) {
++            if (accepted)
++              std::move(accept).Run();
++          },
++          std::move(callback)),
++      &suppressed);
++#else
+   // TODO(emiliapaz): Consider showing the dialog as a modal if container
+   // doesn't exist. Currently we get the extension's icon via the action
+@@ -434,4 +471,5 @@ void ExtensionActionRunner::ShowReloadPageBubble(
+   ShowReloadPageDialog(browser, extension_ids, update_permissions,
+                        std::move(callback));
++#endif
+ }
+
+diff --git a/chrome/browser/extensions/extension_install_prompt.cc b/chrome/browser/extensions/extension_install_prompt.cc
+index 616eac8..66bbf9a 100644
+--- a/chrome/browser/extensions/extension_install_prompt.cc
++++ b/chrome/browser/extensions/extension_install_prompt.cc
+@@ -662,6 +662,5 @@ ExtensionInstallPrompt::GetDefaultShowDialogCallback() {
+             !params->GetParentWindow() || params->WasParentDestroyed() ||
+             tab->IsBeingDestroyed() || !tab->GetPrimaryMainFrame() ||
+-            tab->GetVisibility() != content::Visibility::VISIBLE ||
+-            !(prompt->GetDialogButtons() & ui::DIALOG_BUTTON_OK)) {
++            tab->GetVisibility() != content::Visibility::VISIBLE) {
+           std::move(done).Run(DoneCallbackPayload(Result::ABORTED));
+           return;
+@@ -676,4 +675,5 @@ ExtensionInstallPrompt::GetDefaultShowDialogCallback() {
+                               ? prompt->GetPermissionsAsString()
+                               : prompt->GetDialogTitle();
++        const bool can_accept = prompt->GetDialogButtons() & ui::DIALOG_BUTTON_OK;
+         auto callbacks = base::SplitOnceCallback(std::move(done));
+         bool suppressed = false;
+@@ -681,8 +681,10 @@ ExtensionInstallPrompt::GetDefaultShowDialogCallback() {
+             ->RunJavaScriptDialog(
+                 tab, tab->GetPrimaryMainFrame(),
+-                content::JAVASCRIPT_DIALOG_TYPE_CONFIRM, text, std::u16string(),
++                can_accept ? content::JAVASCRIPT_DIALOG_TYPE_CONFIRM
++                           : content::JAVASCRIPT_DIALOG_TYPE_ALERT,
++                text, std::u16string(),
+                 base::BindOnce(
+                     [](std::unique_ptr<ExtensionInstallPromptShowParams> parent,
+-                       DoneCallback callback, bool accepted,
++                       DoneCallback callback, bool can_accept, bool accepted,
+                        const std::u16string&) {
+                       auto* contents = parent->GetParentWebContents();
+@@ -692,8 +694,9 @@ ExtensionInstallPrompt::GetDefaultShowDialogCallback() {
+                           !contents->IsBeingDestroyed() &&
+                           contents->GetVisibility() == content::Visibility::VISIBLE)
+-                        result = accepted ? Result::ACCEPTED : Result::USER_CANCELED;
++                        result = can_accept && accepted ? Result::ACCEPTED
++                                                       : Result::USER_CANCELED;
+                       std::move(callback).Run(DoneCallbackPayload(result));
+                     },
+-                    std::move(params), std::move(callbacks.first)),
++                    std::move(params), std::move(callbacks.first), can_accept),
+                 &suppressed);
+         if (suppressed)
+diff --git a/chrome/browser/extensions/extension_service.cc b/chrome/browser/extensions/extension_service.cc
+index 6886dc2..13ce00f 100644
+--- a/chrome/browser/extensions/extension_service.cc
++++ b/chrome/browser/extensions/extension_service.cc
+@@ -401,5 +401,7 @@ ExtensionService::ExtensionService(Profile* profile,
+     profile_manager_observation_.Observe(g_browser_process->profile_manager());
+
++#if !BUILDFLAG(IS_ANDROID)
+   UpgradeDetector::GetInstance()->AddObserver(this);
++#endif
+
+   ExtensionManagementFactory::GetForBrowserContext(profile_)->AddObserver(this);
+@@ -453,5 +455,7 @@ ExtensionService::corrupted_extension_reinstaller() {
+
+ ExtensionService::~ExtensionService() {
++#if !BUILDFLAG(IS_ANDROID)
+   UpgradeDetector::GetInstance()->RemoveObserver(this);
++#endif
+   // No need to unload extensions here because they are profile-scoped, and the
+   // profile is in the process of being deleted.
+@@ -1124,4 +1128,5 @@ void ExtensionService::PostActivateExtension(
+   UpdateActiveExtensionsInCrashReporter();
+
++#if !BUILDFLAG(IS_ANDROID)
+   const PermissionsData* permissions_data = extension->permissions_data();
+
+@@ -1140,4 +1145,5 @@ void ExtensionService::PostActivateExtension(
+                                 std::make_unique<ThemeSource>(profile_));
+   }
++#endif
+ }
+
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index ce24037..9ab9829 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -5365,5 +5365,10 @@ static_library("ui") {
+       "tabs/tab_utils.cc",
+       "webui/extensions/extensions_internals_source.cc",
++      "webui/extensions/extensions_ui.cc",
++      "webui/extensions/extensions_ui.h",
++      "webui/managed_ui_handler.cc",
++      "webui/managed_ui_handler.h",
+     ]
++    deps += [ "//chrome/browser/resources/extensions:resources" ]
+   }
+
+diff --git a/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.cc b/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.cc
+index d074d44..0ae8d9e 100644
+--- a/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.cc
++++ b/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.cc
+@@ -176,4 +176,13 @@ WebContents* TabModelJniBridge::CreateNewTabForDevTools(
+ }
+
++// static
++int TabModelJniBridge::GetLastNonExtensionActiveIndex(TabModel* model) {
++  JNIEnv* env = AttachCurrentThread();
++  auto target = model->GetJavaObject();
++  return target.is_null()
++             ? -1
++             : Java_TabModelJniBridge_getLastNonExtensionActiveIndex(env, target);
++}
++
+ // static
+ WebContents* TabModelJniBridge::CreateTabForExtension(
+diff --git a/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.h b/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.h
+index e79a937..85c27ae 100644
+--- a/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.h
++++ b/chrome/browser/ui/android/tab_model/tab_model_jni_bridge.h
+@@ -67,4 +67,5 @@ class TabModelJniBridge : public TabModel {
+
+   // Extension callers resolve and authorize the target model before entry.
++  static int GetLastNonExtensionActiveIndex(TabModel* model);
+   static content::WebContents* CreateTabForExtension(
+       TabModel* model,
+diff --git a/chrome/browser/ui/tabs/tab_strip_model_observer.cc b/chrome/browser/ui/tabs/tab_strip_model_observer.cc
+index 4a93cf8..72599cb 100644
+--- a/chrome/browser/ui/tabs/tab_strip_model_observer.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model_observer.cc
+@@ -5,4 +5,6 @@
+ #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+
++#include "build/build_config.h"
++
+ #include <utility>
+
+@@ -184,4 +186,7 @@ TabStripModelObserver::TabStripModelObserver() {}
+
+ TabStripModelObserver::~TabStripModelObserver() {
++#if BUILDFLAG(IS_ANDROID)
++  DCHECK(observed_models_.empty());
++#else
+   std::set<TabStripModel*> models(observed_models_.begin(),
+                                   observed_models_.end());
+@@ -189,4 +194,5 @@ TabStripModelObserver::~TabStripModelObserver() {
+     model->RemoveObserver(this);
+   }
++#endif
+ }
+
+@@ -235,7 +241,11 @@ void TabStripModelObserver::OnTabStripModelDestroyed(TabStripModel* model) {}
+ // static
+ void TabStripModelObserver::StopObservingAll(TabStripModelObserver* observer) {
++#if BUILDFLAG(IS_ANDROID)
++  DCHECK(observer->observed_models_.empty());
++#else
+   while (!observer->observed_models_.empty()) {
+     (*observer->observed_models_.begin())->RemoveObserver(observer);
+   }
++#endif
+ }
+
+@@ -273,5 +283,7 @@ void TabStripModelObserver::StoppedObserving(
+ void TabStripModelObserver::ModelDestroyed(TabStripModelObserver::ModelPasskey,
+                                            TabStripModel* model) {
++#if !BUILDFLAG(IS_ANDROID)
+   model->RemoveObserver(this);
+   OnTabStripModelDestroyed(model);
++#endif
+ }
+diff --git a/chrome/browser/ui/webui/chrome_web_ui_controller_factory.cc b/chrome/browser/ui/webui/chrome_web_ui_controller_factory.cc
+index 72d811b..71b7945 100644
+--- a/chrome/browser/ui/webui/chrome_web_ui_controller_factory.cc
++++ b/chrome/browser/ui/webui/chrome_web_ui_controller_factory.cc
+@@ -70,4 +70,5 @@
+ #include "chrome/common/chrome_features.h"
+ #include "chrome/common/pref_names.h"
++#include "content/public/common/url_constants.h"
+ #include "chrome/common/url_constants.h"
+ #include "chrome/common/webui_url_constants.h"
+@@ -1136,4 +1137,10 @@ WebUIFactoryFunction GetWebUIFactoryFunction(WebUI* web_ui,
+ #endif
+ #if BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  if (url.SchemeIs(content::kChromeUIScheme) &&
++      url.host_piece() == chrome::kChromeUIExtensionsHost &&
++      !profile->IsOffTheRecord() && !profile->IsGuestSession())
++    return &NewWebUI<extensions::ExtensionsUI>;
++#endif
+   if (url.host_piece() == chrome::kChromeUIExploreSitesInternalsHost &&
+       !profile->IsOffTheRecord())
+diff --git a/chrome/browser/ui/webui/extensions/extensions_ui.cc b/chrome/browser/ui/webui/extensions/extensions_ui.cc
+index c65009d..0292793 100644
+--- a/chrome/browser/ui/webui/extensions/extensions_ui.cc
++++ b/chrome/browser/ui/webui/extensions/extensions_ui.cc
+@@ -403,11 +403,14 @@ ExtensionsUI::ExtensionsUI(content::WebUI* web_ui)
+
+   content::WebUIDataSource::Add(profile, source);
++#if !BUILDFLAG(IS_ANDROID)
+   content::URLDataSource::Add(
+       profile, std::make_unique<FaviconSource>(
+                    profile, chrome::FaviconUrlFormat::kFavicon2));
++#endif
+ }
+
+ ExtensionsUI::~ExtensionsUI() = default;
+
++#if !BUILDFLAG(IS_ANDROID)
+ // static
+ base::RefCountedMemory* ExtensionsUI::GetFaviconResourceBytes(
+@@ -416,4 +419,5 @@ base::RefCountedMemory* ExtensionsUI::GetFaviconResourceBytes(
+   return rb.LoadDataResourceBytesForScale(IDR_EXTENSIONS_FAVICON, scale_factor);
+ }
++#endif
+
+ void ExtensionsUI::RegisterProfilePrefs(
+diff --git a/extensions/browser/zipfile_installer.cc b/extensions/browser/zipfile_installer.cc
+index 8bf2ef3..9a1c7c9 100644
+--- a/extensions/browser/zipfile_installer.cc
++++ b/extensions/browser/zipfile_installer.cc
+@@ -7,4 +7,5 @@
+ #include "base/bind.h"
+ #include "base/containers/contains.h"
++#include "base/files/file_enumerator.h"
+ #include "base/files/file_util.h"
+ #include "base/json/json_reader.h"
+@@ -27,6 +28,4 @@ namespace extensions {
+ namespace {
+
+-base::FilePath additional_path;
+-
+ constexpr char kExtensionHandlerTempDirError[] =
+     "Could not create temporary directory for zipped extension.";
+@@ -55,8 +54,26 @@ absl::optional<base::FilePath> PrepareAndGetUnzipDir(
+ }
+
+-absl::optional<std::string> ReadFileContent(const base::FilePath& path) {
++// Prefer a root manifest. A source ZIP can also contain one enclosing
++// directory. Never share a path between asynchronous installer instances.
++std::pair<base::FilePath, absl::optional<std::string>> ReadManifest(
++    const base::FilePath& dir) {
++  base::FilePath root = dir;
++  if (!base::PathExists(dir.Append(kManifestFilename))) {
++    root.clear();
++    base::FileEnumerator folders(dir, false, base::FileEnumerator::DIRECTORIES);
++    for (auto child = folders.Next(); !child.empty(); child = folders.Next()) {
++      if (base::IsLink(child) ||
++          !base::PathExists(child.Append(kManifestFilename)))
++        continue;
++      if (!root.empty())
++        return {};
++      root = child;
++    }
++  }
+   std::string content;
+-  return base::ReadFileToString(path, &content) ? content
+-                                                : absl::optional<std::string>();
++  if (root.empty() || base::IsLink(root.Append(kManifestFilename)) ||
++      !base::ReadFileToString(root.Append(kManifestFilename), &content))
++    return {};
++  return {root, std::move(content)};
+ }
+
+@@ -131,10 +148,7 @@ void ZipFileInstaller::ManifestUnzipped(const base::FilePath& unzip_dir,
+   }
+
+-  base::FilePath new_unzip_dir;
+-  new_unzip_dir = unzip_dir.Append(FILE_PATH_LITERAL("/")).Append(additional_path).Append(FILE_PATH_LITERAL("/"));
+-  LOG(INFO) << "[EXTENSIONS] redressed new_unzip_dir: " << new_unzip_dir;
+   base::PostTaskAndReplyWithResult(
+       io_task_runner_.get(), FROM_HERE,
+-      base::BindOnce(&ReadFileContent, new_unzip_dir.Append(kManifestFilename)),
++      base::BindOnce(&ReadManifest, unzip_dir),
+       base::BindOnce(&ZipFileInstaller::ManifestRead, this, unzip_dir));
+ }
+@@ -142,6 +156,7 @@ void ZipFileInstaller::ManifestUnzipped(const base::FilePath& unzip_dir,
+ void ZipFileInstaller::ManifestRead(
+     const base::FilePath& unzip_dir,
+-    absl::optional<std::string> manifest_content) {
+-  LOG(INFO) << "[EXTENSIONS] ZipFileInstaller::ManifestRead - A";
++    std::pair<base::FilePath, absl::optional<std::string>> manifest) {
++  extension_root_ = std::move(manifest.first);
++  auto& manifest_content = manifest.second;
+   if (!manifest_content) {
+     ReportFailure(std::string(kExtensionHandlerFileUnzipError));
+@@ -219,7 +234,6 @@ void ZipFileInstaller::UnzipDone(const base::FilePath& unzip_dir,
+   }
+
+-  base::FilePath new_unzip_dir;
+-  new_unzip_dir = unzip_dir.Append(FILE_PATH_LITERAL("/")).Append(additional_path);
+-  std::move(done_callback_).Run(zip_file_, new_unzip_dir, std::string());
++  DCHECK(extension_root_ == unzip_dir || unzip_dir.IsParent(extension_root_));
++  std::move(done_callback_).Run(zip_file_, extension_root_, std::string());
+ }
+
+@@ -233,4 +247,6 @@ void ZipFileInstaller::ReportFailure(const std::string& error) {
+ bool ZipFileInstaller::ShouldExtractFile(bool is_theme,
+                                          const base::FilePath& file_path) {
++  if (file_path.IsAbsolute() || file_path.ReferencesParent())
++    return false;
+   if (is_theme) {
+     const base::FilePath::StringType extension =
+@@ -247,11 +263,7 @@ bool ZipFileInstaller::ShouldExtractFile(bool is_theme,
+ // static
+ bool ZipFileInstaller::IsManifestFile(const base::FilePath& file_path) {
+-  CHECK(!file_path.IsAbsolute());
+-  if (base::FilePath::CompareEqualIgnoreCase(file_path.BaseName().value(), kManifestFilename)) {
+-    LOG(INFO) << "[EXTENSIONS] ZipFileInstaller::IsManifestFile (isManifest: true): " << file_path << " - dirName: " << file_path.DirName();
+-    additional_path = file_path.DirName();
+-    return true;
+-  }
+-  return base::FilePath::CompareEqualIgnoreCase(file_path.value(),
++  if (file_path.IsAbsolute() || file_path.ReferencesParent())
++    return false;
++  return base::FilePath::CompareEqualIgnoreCase(file_path.BaseName().value(),
+                                                 kManifestFilename);
+ }
+diff --git a/extensions/browser/zipfile_installer.h b/extensions/browser/zipfile_installer.h
+index 3f3b4ba..a72e246 100644
+--- a/extensions/browser/zipfile_installer.h
++++ b/extensions/browser/zipfile_installer.h
+@@ -7,4 +7,5 @@
+
+ #include <memory>
++#include <utility>
+ #include <string>
+
+@@ -65,6 +66,7 @@ class ZipFileInstaller : public base::RefCountedThreadSafe<ZipFileInstaller> {
+   void Unzip(absl::optional<base::FilePath> unzip_dir);
+   void ManifestUnzipped(const base::FilePath& unzip_dir, bool success);
+-  void ManifestRead(const base::FilePath& unzip_dir,
+-                    absl::optional<std::string> manifest_content);
++  void ManifestRead(
++      const base::FilePath& unzip_dir,
++      std::pair<base::FilePath, absl::optional<std::string>> manifest);
+   void ManifestParsed(const base::FilePath& unzip_dir,
+                       absl::optional<base::Value> result,
+@@ -88,4 +90,7 @@ class ZipFileInstaller : public base::RefCountedThreadSafe<ZipFileInstaller> {
+   base::FilePath zip_file_;
+
++  // Resolved from this archive only, after the manifest pass completes.
++  base::FilePath extension_root_;
++
+   // Task runner for file I/O.
+   scoped_refptr<base::SequencedTaskRunner> io_task_runner_;
