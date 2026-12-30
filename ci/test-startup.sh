@@ -67,7 +67,7 @@ if [[ ${UKM_PROBE:-false} == true ]]; then
   # the presence of a UKM recorder. Normal APK tests never write any flags.
   adb shell svc wifi disable
   adb shell svc data disable
-  printf '%s\n' '_ --enable-features=Ukm --metrics-recording-only --disable-background-networking' \
+  printf '%s\n' '_ --enable-features=Ukm --metrics-recording-only --disable-background-networking --disable-default-apps' \
       > "$out/chrome-command-line"
   adb push "$out/chrome-command-line" /data/local/tmp/chrome-command-line
 fi
