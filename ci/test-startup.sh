@@ -200,6 +200,12 @@ adb push "$out/browser-flags.txt" /data/local/tmp/chrome-command-line
 launch || true
 sleep 20
 snapshot browser
+if grep -q 'permissioncontroller:id/permission_deny_button' "$out/browser.xml"; then
+  cp "$out/browser.png" "$out/notification.png"
+  adb shell input keyevent KEYCODE_BACK
+  sleep 6
+  snapshot browser
+fi
 check_app
 if ! interactive browser; then
   sleep 25
