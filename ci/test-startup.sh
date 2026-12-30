@@ -6,13 +6,28 @@ out=$PWD/startup-results
 mkdir -p "$out"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 export ANDROID_SERIAL=emulator-5554
+# Do not rely on the command-line tools and emulator using the same default
+# AVD directory on a hosted runner.
+export ANDROID_USER_HOME="$RUNNER_TEMP/kiwi-android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 package=com.kiwibrowser.reborn
 image="system-images;android-$API_LEVEL;google_apis;x86_64"
 sdkmanager --install "emulator" "platform-tools" "$image" > "$out/setup.log" || { tail -c 1000 "$out/setup.log"; exit 1; }
 sudo chown "$(id -un)" /dev/kvm
-echo no | avdmanager create avd --force -n kiwi -k "$image" --device pixel_5
+avdmanager create avd --force -n kiwi -k "$image" --device pixel_5 \
+    -p "$ANDROID_AVD_HOME/kiwi.avd" <<< no
+avdmanager list avd
+test -s "$ANDROID_AVD_HOME/kiwi.avd/config.ini"
+if [[ ! -s "$ANDROID_AVD_HOME/kiwi.ini" ]]; then
+  printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' \
+      "$ANDROID_AVD_HOME/kiwi.avd" "$API_LEVEL" > "$ANDROID_AVD_HOME/kiwi.ini"
+fi
+emulator -list-avds | grep -Fx kiwi
+touch "$out/launch.txt"
 emulator -avd kiwi -port 5554 -no-audio -no-window -no-snapshot -no-boot-anim \
-    -gpu swiftshader_indirect -cores 2 -memory 3584 -camera-back none -camera-front none \
+    -gpu swiftshader -cores 2 -memory 3584 -camera-back none -camera-front none \
     > "$out/emulator.log" 2>&1 &
 emu=$!
 cleanup() {
@@ -31,7 +46,7 @@ cleanup() {
   timeout 6 adb emu kill >/dev/null
 }
 trap cleanup EXIT
-for i in {1..120}; do
+for _ in {1..120}; do
   kill -0 "$emu" || exit 1
   [[ "$(timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] && break
   sleep 2
@@ -53,7 +68,9 @@ snapshot() {
   adb shell dumpsys activity activities > "$out/$1-activities.txt"
   grep -E 'ResumedActivity|mFocusedApp' "$out/$1-activities.txt" | head -4 || true
   adb exec-out screencap -p > "$out/$1.png" || true
-  timeout 12 adb shell uiautomator dump /sdcard/kiwi-ui.xml >/dev/null && adb pull /sdcard/kiwi-ui.xml "$out/$1.xml" >/dev/null || true
+  if timeout 12 adb shell uiautomator dump /sdcard/kiwi-ui.xml >/dev/null; then
+    adb pull /sdcard/kiwi-ui.xml "$out/$1.xml" >/dev/null || true
+  fi
 }
 launch() {
   timeout 50 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package"
