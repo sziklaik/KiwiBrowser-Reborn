@@ -201,25 +201,40 @@ if grep -q 'id/sad_tab_title' "$out/browser.xml"; then
   echo "Renderer failed to load a tab."
   exit 1
 fi
-# Find the search box on both the new-tab page and the normal toolbar.
-coords=$(python3 - "$out/browser.xml" "$package" <<'PY'
+tap_browser_control() {
+  local coords x y
+  coords=$(python3 - "$out/$1.xml" "$package" "${@:2}" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 nodes = [n for n in ET.parse(sys.argv[1]).iter("node") if n.get("package")==sys.argv[2]]
-for rid in ("search_box_text","search_box","url_bar","location_bar"):
+for rid in sys.argv[3:]:
     for n in nodes:
-        if n.get("resource-id","").endswith("/"+rid):
+        if n.get("resource-id","").endswith("/"+rid) or n.get("text")==rid:
             x1,y1,x2,y2 = map(int,re.findall(r"\d+", n.get("bounds","")))
             if x1<x2 and y1<y2:
                 print((x1+x2)//2, (y1+y2)//2)
                 sys.exit(0)
 sys.exit(1)
 PY
-)
-read -r x y <<< "$coords"
-adb shell input tap "$x" "$y"
-sleep 2
-adb shell input text 'chrome://extensions/'
-adb shell input keyevent KEYCODE_ENTER
+  ) || return 1
+  read -r x y <<< "$coords"
+  adb shell input tap "$x" "$y"
+}
+if [[ ${BROWSER_VIA_MENU:-false} == true ]]; then
+  tap_browser_control browser menu_button
+  sleep 2
+  snapshot menu
+  if ! tap_browser_control menu extensions_id Extensions; then
+    adb shell input swipe 800 1640 800 440 500
+    sleep 2
+    snapshot menu_scroll
+    tap_browser_control menu_scroll extensions_id Extensions
+  fi
+else
+  tap_browser_control browser search_box_text search_box url_bar location_bar
+  sleep 2
+  adb shell input text 'chrome://extensions/'
+  adb shell input keyevent KEYCODE_ENTER
+fi
 sleep 12
 snapshot extensions
 check_app

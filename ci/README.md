@@ -48,3 +48,5 @@ third time in airplane mode, skips onboarding and opens the extensions page.
 Only that offline pass uses Chromium's in-process test renderer because the
 x86 emulator's ARM translation can fail in a separate renderer process.
 Neither normal launch uses test flags. Test switches are never packaged.
+By default the offline check types the URL and presses Enter. Add `[menu]`
+alongside `[browser]` to use the Extensions item of the app menu.

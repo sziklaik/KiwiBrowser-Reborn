@@ -77,6 +77,8 @@ jobs:
             fetch_apk "$PREVIOUS" PREVIOUS_APK
           fi
       - name: Install and verify startup and cold restart
+        env:
+          BROWSER_VIA_MENU: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[menu]') }}
         run: bash ci/test-startup.sh
       - name: Keep the emulator log and screenshots
         if: always()
