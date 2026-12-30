@@ -55,6 +55,7 @@ done
 abi=$(adb shell getprop ro.product.cpu.abilist)
 echo "API level $API_LEVEL / $abi"
 [[ "$abi" == *arm64-v8a* ]]
+adb shell settings put system screen_off_timeout 600000
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell settings put global window_animation_scale 0
@@ -68,9 +69,41 @@ snapshot() {
   adb shell dumpsys activity activities > "$out/$1-activities.txt"
   grep -E 'ResumedActivity|mFocusedApp' "$out/$1-activities.txt" | head -4 || true
   adb exec-out screencap -p > "$out/$1.png" || true
-  if timeout 12 adb shell uiautomator dump /sdcard/kiwi-ui.xml >/dev/null; then
-    adb pull /sdcard/kiwi-ui.xml "$out/$1.xml" >/dev/null || true
+  if timeout 12 adb shell uiautomator dump "/sdcard/kiwi-$1.xml" >/dev/null; then
+    adb pull "/sdcard/kiwi-$1.xml" "$out/$1.xml" >/dev/null || true
   fi
+}
+diagnose_stall() {
+  local pid
+  pid=$(adb shell pidof "$package" | tr -d '\r') || return 1
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+  echo "No interactive browser UI. Recording main process stacks for PID $pid."
+  timeout 8 adb shell ps -T -p "$pid" -o PID,TID,NAME,STAT,WCHAN,TIME > "$out/threads.txt" || true
+  timeout 25 adb shell debuggerd -b "$pid" > "$out/native.txt" 2>&1 || true
+  timeout 25 adb shell debuggerd "$pid" > "$out/stacks.txt" 2>&1 || true
+  head -n 40 "$out/native.txt"
+  timeout 8 adb shell dumpsys activity top > "$out/top.txt" || true
+  timeout 8 adb shell input tap 540 850 || true
+  sleep 12
+  timeout 8 adb shell dumpsys activity lastanr > "$out/anr.txt" || true
+  timeout 8 adb shell dumpsys activity lastanr-traces > "$out/traces.txt" || true
+  snapshot unresponsive
+}
+interactive() {
+  python3 - "$out/$1.xml" "$package" <<'PY'
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+p = Path(sys.argv[1])
+if not p.exists() or not p.stat().st_size:
+    sys.exit(1)
+nodes = [n for n in ET.parse(p).iter("node") if n.get("package") == sys.argv[2]]
+controls = [n for n in nodes if n.get("enabled") == "true" and
+            n.get("clickable") == "true" and n.get("class") != "android.widget.ProgressBar"]
+print("Visible browser controls:", [n.get("resource-id") for n in controls][:12])
+sys.exit(0 if controls else 1)
+PY
 }
 launch() {
   timeout 50 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package"
@@ -86,8 +119,23 @@ snapshot first
 sleep 20
 snapshot settled
 check_app
+if ! interactive settled; then
+  sleep 25
+  snapshot retry
+  check_app
+  if ! interactive retry; then
+    diagnose_stall
+    exit 1
+  fi
+fi
 adb shell am force-stop "$package"
 launch
 sleep 12
 snapshot second
 check_app
+if ! interactive second; then
+  sleep 20
+  snapshot restarted
+  check_app
+  interactive restarted
+fi
