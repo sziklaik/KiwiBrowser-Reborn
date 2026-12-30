@@ -42,6 +42,29 @@ index 4e39626..afce270 100644
              }
  
              @Override
+diff --git a/chrome/browser/android/omnibox/autocomplete_controller_android.cc b/chrome/browser/android/omnibox/autocomplete_controller_android.cc
+index c065d73..683e2c5 100644
+--- a/chrome/browser/android/omnibox/autocomplete_controller_android.cc
++++ b/chrome/browser/android/omnibox/autocomplete_controller_android.cc
+@@ -195,9 +195,16 @@ ScopedJavaLocalRef<jobject> AutocompleteControllerAndroid::Classify(
+   // The old AutocompleteResult is about to be invalidated.
+   autocomplete_controller_->result().DestroyJavaObject();
+ 
++  // Classify must return a completed result even when Enter is pressed
++  // immediately after typing in the new-tab search field.
++  const auto page_class =
++      focused_from_fakebox
++          ? OmniboxEventProto::INSTANT_NTP_WITH_FAKEBOX_AS_STARTING_FOCUS
++          : OmniboxEventProto::OTHER;
+   inside_synchronous_start_ = true;
+-  Start(env, j_text, -1, nullptr, nullptr, true, false, false, false,
+-        focused_from_fakebox);
++  Start(env, j_text, -1, nullptr, nullptr, page_class,
++        /*prevent_inline_autocomplete=*/true, /*prefer_keyword=*/false,
++        /*allow_exact_keyword_match=*/false, /*want_asynchronous_matches=*/false);
+   inside_synchronous_start_ = false;
+   DCHECK(autocomplete_controller_->done());
+   const AutocompleteResult& result = autocomplete_controller_->result();
 diff --git a/chrome/browser/browser_process_impl.cc b/chrome/browser/browser_process_impl.cc
 index 7b1e2a9..62117b2 100644
 --- a/chrome/browser/browser_process_impl.cc
