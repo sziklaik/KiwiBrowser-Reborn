@@ -62,6 +62,15 @@ adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb install --no-streaming "$APK"
+if [[ ${UKM_PROBE:-false} == true ]]; then
+  # Offline diagnostic on the disposable AVD only. Test if startup depends on
+  # the presence of a UKM recorder. Normal APK tests never write any flags.
+  adb shell svc wifi disable
+  adb shell svc data disable
+  printf '%s\n' '_ --enable-features=Ukm --metrics-recording-only --disable-background-networking' \
+      > "$out/chrome-command-line"
+  adb push "$out/chrome-command-line" /data/local/tmp/chrome-command-line
+fi
 adb logcat -b all -c
 adb logcat -v threadtime > "$out/launch.txt" &
 log_pid=$!
