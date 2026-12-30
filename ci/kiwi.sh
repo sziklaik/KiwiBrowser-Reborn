@@ -73,6 +73,7 @@ overlay() {
     git -C "$src" apply "$repo/ci/android-tabs.patch"
     git -C "$src" apply "$repo/ci/android-platform.patch"
     git -C "$src" apply "$repo/ci/android-kiwi.patch"
+    git -C "$src" apply "$repo/ci/android-extension-runtime.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }
@@ -161,6 +162,20 @@ compile() {
             obj/chrome/browser/extensions/extensions/tab_groups_api.o \
             obj/chrome/browser/extensions/extensions/developer_private_api.o \
             obj/chrome/browser/extensions/extensions/extension_install_prompt.o \
+            obj/chrome/browser/extensions/extensions/chrome_extensions_api_client.o \
+            obj/chrome/browser/extensions/extensions/chrome_management_api_delegate.o \
+            obj/chrome/browser/extensions/extensions/webstore_private_api.o \
+            obj/chrome/browser/extensions/extensions/sessions_api.o \
+            obj/chrome/browser/extensions/extensions/search_api.o \
+            obj/chrome/browser/extensions/extensions/tab_capture_api.o \
+            obj/chrome/browser/extensions/extensions/debugger_api.o \
+            obj/chrome/browser/extensions/extensions/command_service.o \
+            obj/chrome/browser/extensions/extensions/bookmark_manager_private_api.o \
+            obj/chrome/browser/extensions/extensions/safe_browsing_private_event_router.o \
+            obj/chrome/browser/extensions/extensions/enterprise_reporting_private_api.o \
+            obj/chrome/browser/browser/capture_access_handler_base.o \
+            obj/chrome/browser/ui/ui/web_app_ui_manager_impl.o \
+            obj/chrome/browser/web_applications/web_applications/web_app_stubs.o \
             obj/chrome/browser/ui/ui/tab_utils.o \
             obj/chrome/browser/ui/ui/tab_model_jni_bridge.o \
             obj/chrome/browser/browser/download_crx_util.o \

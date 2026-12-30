@@ -1,0 +1,2467 @@
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index c654f7c..e5ac3f0 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -6845,6 +6845,8 @@ static_library("browser") {
+       "content_settings/generated_notification_pref.cc",
+       "download/download_crx_util.cc",
+       "intranet_redirect_detector.cc",
++      "media/capture_access_handler_base.cc",
++      "media/capture_access_handler_base.h",
+       "password_manager/generated_password_leak_detection_pref.cc",
+       "safe_browsing/generated_safe_browsing_pref.cc",
+       "sync/glue/extension_model_type_controller.cc",
+diff --git a/chrome/browser/extensions/api/automation_internal/chrome_automation_internal_api_delegate.cc b/chrome/browser/extensions/api/automation_internal/chrome_automation_internal_api_delegate.cc
+index e25e7b2..bd5ee88 100644
+--- a/chrome/browser/extensions/api/automation_internal/chrome_automation_internal_api_delegate.cc
++++ b/chrome/browser/extensions/api/automation_internal/chrome_automation_internal_api_delegate.cc
+@@ -4,6 +4,11 @@
+ 
+ #include "chrome/browser/extensions/api/automation_internal/chrome_automation_internal_api_delegate.h"
+ 
++#include "build/build_config.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_page.h"
++#endif
++
+ #include <memory>
+ 
+ #include "build/chromeos_buildflags.h"
+@@ -76,10 +81,14 @@ int ChromeAutomationInternalApiDelegate::GetTabId(
+ 
+ content::WebContents* ChromeAutomationInternalApiDelegate::GetActiveWebContents(
+     ExtensionFunction* function) {
++#if BUILDFLAG(IS_ANDROID)
++  return extensions::android_tabs::CurrentPage(function);
++#else
+   return ChromeExtensionFunctionDetails(function)
+       .GetCurrentBrowser()
+       ->tab_strip_model()
+       ->GetActiveWebContents();
++#endif
+ }
+ 
+ bool ChromeAutomationInternalApiDelegate::EnableTree(
+diff --git a/chrome/browser/extensions/api/bookmark_manager_private/bookmark_manager_private_api.cc b/chrome/browser/extensions/api/bookmark_manager_private/bookmark_manager_private_api.cc
+index 9f3a5d6..4495f57 100644
+--- a/chrome/browser/extensions/api/bookmark_manager_private/bookmark_manager_private_api.cc
++++ b/chrome/browser/extensions/api/bookmark_manager_private/bookmark_manager_private_api.cc
+@@ -4,6 +4,12 @@
+ 
+ #include "chrome/browser/extensions/api/bookmark_manager_private/bookmark_manager_private_api.h"
+ 
++#include "build/build_config.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#include "content/public/browser/page_navigator.h"
++#endif
++
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+@@ -244,11 +250,13 @@ BookmarkManagerPrivateDragEventRouter::BookmarkManagerPrivateDragEventRouter(
+     : content::WebContentsUserData<BookmarkManagerPrivateDragEventRouter>(
+           *web_contents),
+       profile_(Profile::FromBrowserContext(web_contents->GetBrowserContext())) {
++#if !BUILDFLAG(IS_ANDROID)
+   // We need to guarantee the BookmarkTabHelper is created.
+   BookmarkTabHelper::CreateForWebContents(web_contents);
+   BookmarkTabHelper* bookmark_tab_helper =
+       BookmarkTabHelper::FromWebContents(web_contents);
+   bookmark_tab_helper->set_bookmark_drag_delegate(this);
++#endif
+ }
+ 
+ BookmarkManagerPrivateDragEventRouter::
+@@ -438,6 +446,9 @@ BookmarkManagerPrivateSortChildrenFunction::RunOnReady() {
+ 
+ ExtensionFunction::ResponseValue
+ BookmarkManagerPrivateStartDragFunction::RunOnReady() {
++#if BUILDFLAG(IS_ANDROID)
++  return Error("Desktop bookmark windows and drag-and-drop are unavailable on Android.");
++#else
+   if (!EditBookmarksEnabled())
+     return Error(bookmark_keys::kEditBookmarksDisabled);
+ 
+@@ -463,10 +474,14 @@ BookmarkManagerPrivateStartDragFunction::RunOnReady() {
+                      source, gfx::Point(params->x, params->y)});
+ 
+   return NoArguments();
++#endif
+ }
+ 
+ ExtensionFunction::ResponseValue
+ BookmarkManagerPrivateDropFunction::RunOnReady() {
++#if BUILDFLAG(IS_ANDROID)
++  return Error("Desktop bookmark windows and drag-and-drop are unavailable on Android.");
++#else
+   if (!EditBookmarksEnabled())
+     return Error(bookmark_keys::kEditBookmarksDisabled);
+ 
+@@ -502,6 +517,7 @@ BookmarkManagerPrivateDropFunction::RunOnReady() {
+ 
+   router->ClearBookmarkNodeData();
+   return NoArguments();
++#endif
+ }
+ 
+ ExtensionFunction::ResponseValue
+@@ -592,6 +608,26 @@ BookmarkManagerPrivateOpenInNewTabFunction::RunOnReady() {
+   if (!node->is_url())
+     return Error("Cannot open a folder in a new tab.");
+ 
++#if BUILDFLAG(IS_ANDROID)
++  if (!extension()) {
++    auto* sender = GetSenderWebContents();
++    if (!sender || sender->GetBrowserContext() != browser_context() ||
++        !android_tabs::Find(sender, nullptr) ||
++        !sender->GetLastCommittedURL().SchemeIs("chrome") ||
++        sender->GetLastCommittedURL().host_piece() != "bookmarks" ||
++        !node->url().SchemeIsHTTPOrHTTPS())
++      return Error("Cannot open this bookmark in a new tab.");
++    content::OpenURLParams open(
++        node->url(), content::Referrer(),
++        params->active ? WindowOpenDisposition::NEW_FOREGROUND_TAB
++                       : WindowOpenDisposition::NEW_BACKGROUND_TAB,
++        ui::PAGE_TRANSITION_AUTO_BOOKMARK, /*is_renderer_initiated=*/false);
++    open.user_gesture = user_gesture();
++    if (!sender->OpenURL(open))
++      return Error("Cannot open this bookmark in a new tab.");
++    return NoArguments();
++  }
++#endif
+   ExtensionTabUtil::OpenTabParams options;
+   options.url = std::make_unique<std::string>(node->url().spec());
+   options.active = std::make_unique<bool>(params->active);
+@@ -607,6 +643,9 @@ BookmarkManagerPrivateOpenInNewTabFunction::RunOnReady() {
+ 
+ ExtensionFunction::ResponseValue
+ BookmarkManagerPrivateOpenInNewWindowFunction::RunOnReady() {
++#if BUILDFLAG(IS_ANDROID)
++  return Error("Desktop bookmark windows and drag-and-drop are unavailable on Android.");
++#else
+   std::unique_ptr<OpenInNewWindow::Params> params(
+       OpenInNewWindow::Params::Create(args()));
+   if (!params)
+@@ -659,6 +698,7 @@ BookmarkManagerPrivateOpenInNewWindowFunction::RunOnReady() {
+   }
+ 
+   return NoArguments();
++#endif
+ }
+ 
+ WEB_CONTENTS_USER_DATA_KEY_IMPL(BookmarkManagerPrivateDragEventRouter);
+diff --git a/chrome/browser/extensions/api/bookmarks/bookmarks_api.cc b/chrome/browser/extensions/api/bookmarks/bookmarks_api.cc
+index e752032..88a937b 100644
+--- a/chrome/browser/extensions/api/bookmarks/bookmarks_api.cc
++++ b/chrome/browser/extensions/api/bookmarks/bookmarks_api.cc
+@@ -763,6 +763,9 @@ void BookmarksIOFunction::MultiFilesSelected(
+ }
+ 
+ ExtensionFunction::ResponseValue BookmarksImportFunction::RunOnReady() {
++#if BUILDFLAG(IS_ANDROID)
++  return Error("Desktop bookmark file dialogs are unavailable on Android.");
++#else
+   if (!EditBookmarksEnabled())
+     return Error(bookmark_api_constants::kEditBookmarksDisabled);
+   ShowSelectFileDialog(ui::SelectFileDialog::SELECT_OPEN_FILE,
+@@ -772,11 +775,13 @@ ExtensionFunction::ResponseValue BookmarksImportFunction::RunOnReady() {
+   // ui::SelectFileDialog::Listener is fired should be right thing to do, but
+   // that requires auditing bookmark page callsites.
+   return NoArguments();
++#endif
+ }
+ 
+ void BookmarksImportFunction::FileSelected(const base::FilePath& path,
+                                            int index,
+                                            void* params) {
++#if !BUILDFLAG(IS_ANDROID)
+   // Deletes itself.
+   ExternalProcessImporterHost* importer_host = new ExternalProcessImporterHost;
+   importer::SourceProfile source_profile;
+@@ -789,11 +794,15 @@ void BookmarksImportFunction::FileSelected(const base::FilePath& path,
+ 
+   importer::LogImporterUseToMetrics("BookmarksAPI",
+                                     importer::TYPE_BOOKMARKS_FILE);
++#endif
+   select_file_dialog_.reset();
+   Release();  // Balanced in BookmarksIOFunction::SelectFile()
+ }
+ 
+ ExtensionFunction::ResponseValue BookmarksExportFunction::RunOnReady() {
++#if BUILDFLAG(IS_ANDROID)
++  return Error("Desktop bookmark file dialogs are unavailable on Android.");
++#else
+   // "bookmarks.export" is exposed to a small number of extensions. These
+   // extensions use user gesture for export, so use USER_VISIBLE priority.
+   // GetDefaultFilepathForBookmarkExport() might have to touch filesystem
+@@ -810,12 +819,15 @@ ExtensionFunction::ResponseValue BookmarksExportFunction::RunOnReady() {
+   // ui::SelectFileDialog::Listener is fired should be right thing to do, but
+   // that requires auditing bookmark page callsites.
+   return NoArguments();
++#endif
+ }
+ 
+ void BookmarksExportFunction::FileSelected(const base::FilePath& path,
+                                            int index,
+                                            void* params) {
++#if !BUILDFLAG(IS_ANDROID)
+   bookmark_html_writer::WriteBookmarks(GetProfile(), path, nullptr);
++#endif
+   select_file_dialog_.reset();
+   Release();  // Balanced in BookmarksIOFunction::SelectFile()
+ }
+diff --git a/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc b/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
+index 1f60641..8367c56 100644
+--- a/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
++++ b/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
+@@ -8,6 +8,12 @@
+ 
+ #include "chrome/browser/extensions/api/browsing_data/browsing_data_api.h"
+ 
++#include "build/build_config.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/sync/sync_service_factory.h"
++#include "components/sync/driver/sync_service.h"
++#endif
++
+ #include <string>
+ #include <utility>
+ 
+@@ -138,7 +144,12 @@ bool IsRemovalPermitted(uint64_t removal_mask, PrefService* prefs) {
+ 
+ // Returns true if Sync is currently running (i.e. enabled and not in error).
+ bool IsSyncRunning(Profile* profile) {
++#if BUILDFLAG(IS_ANDROID)
++  auto* service = SyncServiceFactory::GetForProfile(profile);
++  return service && service->IsSyncFeatureActive();
++#else
+   return GetSyncStatusMessageType(profile) == SyncStatusMessageType::kSynced;
++#endif
+ }
+ }  // namespace
+ 
+diff --git a/chrome/browser/extensions/api/chrome_extensions_api_client.cc b/chrome/browser/extensions/api/chrome_extensions_api_client.cc
+index d1fa9bc..33e4ab7 100644
+--- a/chrome/browser/extensions/api/chrome_extensions_api_client.cc
++++ b/chrome/browser/extensions/api/chrome_extensions_api_client.cc
+@@ -12,6 +12,10 @@
+ #include "base/memory/scoped_refptr.h"
+ #include "base/strings/string_util.h"
+ #include "build/build_config.h"
++
++#if BUILDFLAG(IS_ANDROID)
++#include "base/command_line.h"
++#endif
+ #include "build/chromeos_buildflags.h"
+ #include "chrome/browser/extensions/api/automation_internal/chrome_automation_internal_api_delegate.h"
+ #include "chrome/browser/extensions/api/chrome_device_permissions_prompt.h"
+@@ -150,8 +154,21 @@ bool ChromeExtensionsAPIClient::ShouldHideBrowserNetworkRequest(
+       request.web_request_type != WebRequestResourceType::MAIN_FRAME;
+ 
+   // Hide requests made by the Devtools frontend.
++#if BUILDFLAG(IS_ANDROID)
++  // DevToolsUI lives in desktop UI. Also protect a custom frontend
++  // (including its redirects on the same origin) on development builds.
++  const GURL frontend(base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++      "custom-devtools-frontend"));
++  bool is_sensitive_request =
++      is_browser_request &&
++      (request.url.SchemeIs("devtools") ||
++       request.url.host_piece() == "chrome-devtools-frontend.appspot.com" ||
++       (frontend.is_valid() && url::Origin::Create(request.url) ==
++                                   url::Origin::Create(frontend)));
++#else
+   bool is_sensitive_request =
+       is_browser_request && DevToolsUI::IsFrontendResourceURL(request.url);
++#endif
+ 
+   // Hide requests made by the browser on behalf of the NTP.
+   is_sensitive_request |=
+@@ -165,6 +182,7 @@ bool ChromeExtensionsAPIClient::ShouldHideBrowserNetworkRequest(
+        request.initiator ==
+            url::Origin::Create(GURL(chrome::kChromeUINewTabPageURL)));
+ 
++#if !BUILDFLAG(IS_ANDROID)
+   // Hide requests made by the NTP Instant renderer.
+   auto* instant_service =
+       InstantServiceFactory::GetForProfile(static_cast<Profile*>(context));
+@@ -172,6 +190,7 @@ bool ChromeExtensionsAPIClient::ShouldHideBrowserNetworkRequest(
+     is_sensitive_request |=
+         instant_service->IsInstantProcess(request.render_process_id);
+   }
++#endif
+ 
+   return is_sensitive_request;
+ }
+@@ -280,7 +299,11 @@ void ChromeExtensionsAPIClient::ClearActionCount(
+ 
+ AppViewGuestDelegate* ChromeExtensionsAPIClient::CreateAppViewGuestDelegate()
+     const {
++#if BUILDFLAG(IS_ANDROID)
++  return nullptr;
++#else
+   return new ChromeAppViewGuestDelegate();
++#endif
+ }
+ 
+ ExtensionOptionsGuestDelegate*
+@@ -325,7 +348,12 @@ ChromeExtensionsAPIClient::CreateContentRulesRegistry(
+ std::unique_ptr<DevicePermissionsPrompt>
+ ChromeExtensionsAPIClient::CreateDevicePermissionsPrompt(
+     content::WebContents* web_contents) const {
++#if BUILDFLAG(IS_ANDROID)
++  // Never authorize a device without a chooser.
++  return nullptr;
++#else
+   return std::make_unique<ChromeDevicePermissionsPrompt>(web_contents);
++#endif
+ }
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -368,7 +396,7 @@ ManagementAPIDelegate* ChromeExtensionsAPIClient::CreateManagementAPIDelegate()
+ 
+ std::unique_ptr<SupervisedUserExtensionsDelegate>
+ ChromeExtensionsAPIClient::CreateSupervisedUserExtensionsDelegate() const {
+-#if BUILDFLAG(ENABLE_SUPERVISED_USERS)
++#if BUILDFLAG(ENABLE_SUPERVISED_USERS) && !BUILDFLAG(IS_ANDROID)
+   return std::make_unique<SupervisedUserExtensionsDelegateImpl>();
+ #else
+   return nullptr;
+@@ -454,7 +482,11 @@ ChromeExtensionsAPIClient::GetAutomationInternalApiDelegate() {
+ 
+ std::vector<KeyedServiceBaseFactory*>
+ ChromeExtensionsAPIClient::GetFactoryDependencies() {
++#if BUILDFLAG(IS_ANDROID)
++  return {};
++#else
+   return {InstantServiceFactory::GetInstance()};
++#endif
+ }
+ 
+ }  // namespace extensions
+diff --git a/chrome/browser/extensions/api/commands/command_service.cc b/chrome/browser/extensions/api/commands/command_service.cc
+index 2f261aa..c26416d 100644
+--- a/chrome/browser/extensions/api/commands/command_service.cc
++++ b/chrome/browser/extensions/api/commands/command_service.cc
+@@ -496,7 +496,32 @@ bool CommandService::CanAutoAssign(const Command &command,
+   }
+ 
+   // Not a global command, check if the command is a Chrome shortcut.
++#if BUILDFLAG(IS_ANDROID)
++  // Preserve the hardware shortcuts handled by KeyboardShortcuts.java.
++  const auto& shortcut = command.accelerator();
++  const auto key = shortcut.key_code();
++  const bool shift = shortcut.IsShiftDown();
++  if (shortcut.IsAltDown()) {
++    return shift || (key != ui::VKEY_LEFT && key != ui::VKEY_RIGHT &&
++                     key != ui::VKEY_D && key != ui::VKEY_E &&
++                     key != ui::VKEY_F &&
++                     (key < ui::VKEY_0 || key > ui::VKEY_9));
++  }
++  if (!shortcut.IsCtrlDown())
++    return key != ui::VKEY_F3 && key != ui::VKEY_F5 && key != ui::VKEY_F10;
++  if (key == ui::VKEY_T || key == ui::VKEY_N || key == ui::VKEY_TAB ||
++      key == ui::VKEY_G || key == ui::VKEY_R || key == ui::VKEY_OEM_PLUS)
++    return false;
++  if (shift)
++    return key != ui::VKEY_B && key != ui::VKEY_OEM_2;
++  return (key < ui::VKEY_0 || key > ui::VKEY_9) &&
++         key != ui::VKEY_NEXT && key != ui::VKEY_PRIOR &&
++         key != ui::VKEY_F4 && key != ui::VKEY_W && key != ui::VKEY_F &&
++         key != ui::VKEY_L && key != ui::VKEY_D && key != ui::VKEY_H &&
++         key != ui::VKEY_P && key != ui::VKEY_OEM_MINUS;
++#else
+   return !chrome::IsChromeAccelerator(command.accelerator());
++#endif
+ }
+ 
+ void CommandService::UpdateExtensionSuggestedCommandPrefs(
+diff --git a/chrome/browser/extensions/api/cryptotoken_private/cryptotoken_private_api.cc b/chrome/browser/extensions/api/cryptotoken_private/cryptotoken_private_api.cc
+index 969f24f..1bd400d 100644
+--- a/chrome/browser/extensions/api/cryptotoken_private/cryptotoken_private_api.cc
++++ b/chrome/browser/extensions/api/cryptotoken_private/cryptotoken_private_api.cc
+@@ -183,6 +183,10 @@ CryptotokenPrivateCanAppIdGetAttestationFunction::
+ 
+ ExtensionFunction::ResponseAction
+ CryptotokenPrivateCanAppIdGetAttestationFunction::Run() {
++#if BUILDFLAG(IS_ANDROID)
++  // There is no Android consent dialog for the legacy desktop U2F API.
++  return RespondNow(OneArgument(base::Value(false)));
++#else
+   std::unique_ptr<cryptotoken_private::CanAppIdGetAttestation::Params> params =
+       cryptotoken_private::CanAppIdGetAttestation::Params::Create(args());
+   EXTENSION_FUNCTION_VALIDATE(params);
+@@ -269,6 +273,7 @@ CryptotokenPrivateCanAppIdGetAttestationFunction::Run() {
+               &CryptotokenPrivateCanAppIdGetAttestationFunction::Complete,
+               this)));
+   return RespondLater();
++#endif
+ }
+ 
+ void CryptotokenPrivateCanAppIdGetAttestationFunction::Complete(bool result) {
+@@ -280,6 +285,10 @@ CryptotokenPrivateCanMakeU2fApiRequestFunction::
+ 
+ ExtensionFunction::ResponseAction
+ CryptotokenPrivateCanMakeU2fApiRequestFunction::Run() {
++#if BUILDFLAG(IS_ANDROID)
++  // There is no Android consent dialog for the legacy desktop U2F API.
++  return RespondNow(OneArgument(base::Value(false)));
++#else
+   auto params =
+       cryptotoken_private::CanMakeU2fApiRequest::Params::Create(args());
+   EXTENSION_FUNCTION_VALIDATE(params);
+@@ -358,6 +367,7 @@ CryptotokenPrivateCanMakeU2fApiRequestFunction::Run() {
+                      &CryptotokenPrivateCanMakeU2fApiRequestFunction::Complete,
+                      this)));
+   return RespondLater();
++#endif
+ }
+ 
+ void CryptotokenPrivateCanMakeU2fApiRequestFunction::Complete(bool result) {
+diff --git a/chrome/browser/extensions/api/debugger/debugger_api.cc b/chrome/browser/extensions/api/debugger/debugger_api.cc
+index f6ddb17..b075a3e 100644
+--- a/chrome/browser/extensions/api/debugger/debugger_api.cc
++++ b/chrome/browser/extensions/api/debugger/debugger_api.cc
+@@ -6,6 +6,19 @@
+ 
+ #include "chrome/browser/extensions/api/debugger/debugger_api.h"
+ 
++#include "build/build_config.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "base/memory/weak_ptr.h"
++#include "base/strings/utf_string_conversions.h"
++#include "chrome/browser/infobars/confirm_infobar_creator.h"
++#include "chrome/grit/generated_resources.h"
++#include "components/infobars/content/content_infobar_manager.h"
++#include "components/infobars/core/confirm_infobar_delegate.h"
++#include "components/infobars/core/infobar.h"
++#include "ui/base/l10n/l10n_util.h"
++#include "ui/gfx/text_constants.h"
++#endif
++
+ #include <stddef.h>
+ 
+ #include <map>
+@@ -255,6 +268,53 @@ using AttachedClientHosts = std::set<ExtensionDevToolsClientHost*>;
+ base::LazyInstance<AttachedClientHosts>::Leaky g_attached_client_hosts =
+     LAZY_INSTANCE_INITIALIZER;
+ 
++#if BUILDFLAG(IS_ANDROID)
++// GlobalConfirmInfoBar observes desktop BrowserList. On Android give each
++// attached tab its own warning and detach when that warning disappears.
++class AndroidDebuggerWarning final : public ConfirmInfoBarDelegate {
++ public:
++  explicit AndroidDebuggerWarning(const std::string& name)
++      : name_(base::UTF8ToUTF16(name)) {}
++
++  ~AndroidDebuggerWarning() override {
++    weak_factory_.InvalidateWeakPtrs();
++    if (on_removed_)
++      std::move(on_removed_).Run();
++  }
++
++  base::WeakPtr<AndroidDebuggerWarning> GetWeakPtr() {
++    return weak_factory_.GetWeakPtr();
++  }
++
++  void Arm(base::OnceClosure on_removed) {
++    on_removed_ = std::move(on_removed);
++  }
++
++  void Close() {
++    on_removed_.Reset();
++    if (infobar() && infobar()->owner())
++      infobar()->RemoveSelf();
++  }
++
++  InfoBarIdentifier GetIdentifier() const override {
++    return EXTENSION_DEV_TOOLS_INFOBAR_DELEGATE;
++  }
++  bool ShouldExpire(const NavigationDetails&) const override { return false; }
++  int GetButtons() const override { return BUTTON_CANCEL; }
++  std::u16string GetMessageText() const override {
++    return l10n_util::GetStringFUTF16(IDS_DEV_TOOLS_INFOBAR_LABEL, name_);
++  }
++  gfx::ElideBehavior GetMessageElideBehavior() const override {
++    return gfx::ELIDE_HEAD;
++  }
++
++ private:
++  const std::u16string name_;
++  base::OnceClosure on_removed_;
++  base::WeakPtrFactory<AndroidDebuggerWarning> weak_factory_{this};
++};
++#endif
++
+ class ExtensionDevToolsClientHost : public content::DevToolsAgentHostClient,
+                                     public ExtensionRegistryObserver {
+  public:
+@@ -315,7 +375,11 @@ class ExtensionDevToolsClientHost : public content::DevToolsAgentHostClient,
+   base::CallbackListSubscription on_app_terminating_subscription_;
+   int last_request_id_ = 0;
+   PendingRequests pending_requests_;
++#if BUILDFLAG(IS_ANDROID)
++  base::WeakPtr<AndroidDebuggerWarning> warning_;
++#else
+   base::CallbackListSubscription subscription_;
++#endif
+   api::debugger::DetachReason detach_reason_ =
+       api::debugger::DETACH_REASON_TARGET_CLOSED;
+ 
+@@ -350,6 +414,30 @@ ExtensionDevToolsClientHost::ExtensionDevToolsClientHost(
+ }
+ 
+ bool ExtensionDevToolsClientHost::Attach() {
++#if BUILDFLAG(IS_ANDROID)
++  auto* tab = agent_host_->GetWebContents();
++  if (!tab || tab->IsBeingDestroyed() ||
++      tab->GetVisibility() != content::Visibility::VISIBLE ||
++      !tab->GetTopLevelNativeWindow())
++    return false;
++  auto* manager = infobars::ContentInfoBarManager::FromWebContents(tab);
++  if (!manager)
++    return false;
++  auto warning = std::make_unique<AndroidDebuggerWarning>(extension_->name());
++  warning_ = warning->GetWeakPtr();
++  if (!manager->AddInfoBar(CreateConfirmInfoBar(std::move(warning))) ||
++      !warning_ || !agent_host_->AttachClient(this))
++    return false;
++  if (!warning_) {
++    agent_host_->DetachClient(this);
++    return false;
++  }
++  // An unsuccessful AddInfoBar can synchronously destroy its delegate. Only
++  // arm it after ownership of a successful attachment is established.
++  warning_->Arm(base::BindOnce(&ExtensionDevToolsClientHost::InfoBarDestroyed,
++                               base::Unretained(this)));
++  return true;
++#else
+   // Attach to debugger and tell it we are ready.
+   if (!agent_host_->AttachClient(this))
+     return false;
+@@ -369,10 +457,16 @@ bool ExtensionDevToolsClientHost::Attach() {
+       base::BindOnce(&ExtensionDevToolsClientHost::InfoBarDestroyed,
+                      base::Unretained(this)));
+   return true;
++#endif
+ }
+ 
+ ExtensionDevToolsClientHost::~ExtensionDevToolsClientHost() {
++#if BUILDFLAG(IS_ANDROID)
++  if (warning_)
++    warning_->Close();
++#else
+   ExtensionDevToolsInfoBarDelegate::NotifyExtensionDetached(extension_id());
++#endif
+   g_attached_client_hosts.Get().erase(this);
+ }
+ 
+diff --git a/chrome/browser/extensions/api/enterprise_reporting_private/enterprise_reporting_private_api.cc b/chrome/browser/extensions/api/enterprise_reporting_private/enterprise_reporting_private_api.cc
+index ae82bcb..8384b7a 100644
+--- a/chrome/browser/extensions/api/enterprise_reporting_private/enterprise_reporting_private_api.cc
++++ b/chrome/browser/extensions/api/enterprise_reporting_private/enterprise_reporting_private_api.cc
+@@ -455,6 +455,9 @@ EnterpriseReportingPrivateGetContextInfoFunction::
+ 
+ ExtensionFunction::ResponseAction
+ EnterpriseReportingPrivateGetContextInfoFunction::Run() {
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error("Desktop enterprise reporting is unavailable on Android."));
++#else
+   auto* connectors_service =
+       enterprise_connectors::ConnectorsServiceFactory::GetInstance()
+           ->GetForBrowserContext(browser_context());
+@@ -468,13 +471,16 @@ EnterpriseReportingPrivateGetContextInfoFunction::Run() {
+       this));
+ 
+   return RespondLater();
++#endif
+ }
+ 
++#if !BUILDFLAG(IS_ANDROID)
+ void EnterpriseReportingPrivateGetContextInfoFunction::OnContextInfoRetrieved(
+     enterprise_signals::ContextInfo context_info) {
+   Respond(OneArgument(base::Value::FromUniquePtrValue(
+       ToContextInfo(std::move(context_info)).ToValue())));
+ }
++#endif
+ 
+ // getCertificate
+ 
+@@ -485,6 +491,9 @@ EnterpriseReportingPrivateGetCertificateFunction::
+ 
+ ExtensionFunction::ResponseAction
+ EnterpriseReportingPrivateGetCertificateFunction::Run() {
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error("Desktop enterprise reporting is unavailable on Android."));
++#else
+   std::unique_ptr<api::enterprise_reporting_private::GetCertificate::Params>
+       params(api::enterprise_reporting_private::GetCertificate::Params::Create(
+           args()));
+@@ -511,8 +520,10 @@ EnterpriseReportingPrivateGetCertificateFunction::Run() {
+                      this));
+ 
+   return RespondLater();
++#endif
+ }
+ 
++#if !BUILDFLAG(IS_ANDROID)
+ void EnterpriseReportingPrivateGetCertificateFunction::OnClientCertFetched(
+     std::unique_ptr<net::ClientCertIdentity> cert) {
+   api::enterprise_reporting_private::Certificate ret;
+@@ -530,6 +541,7 @@ void EnterpriseReportingPrivateGetCertificateFunction::OnClientCertFetched(
+ 
+   Respond(OneArgument(base::Value::FromUniquePtrValue(ret.ToValue())));
+ }
++#endif
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+ 
+diff --git a/chrome/browser/extensions/api/enterprise_reporting_private/enterprise_reporting_private_api.h b/chrome/browser/extensions/api/enterprise_reporting_private/enterprise_reporting_private_api.h
+index 8afa2b5..fac20ef 100644
+--- a/chrome/browser/extensions/api/enterprise_reporting_private/enterprise_reporting_private_api.h
++++ b/chrome/browser/extensions/api/enterprise_reporting_private/enterprise_reporting_private_api.h
+@@ -181,10 +181,12 @@ class EnterpriseReportingPrivateGetContextInfoFunction
+   // ExtensionFunction
+   ExtensionFunction::ResponseAction Run() override;
+ 
++#if !BUILDFLAG(IS_ANDROID)
+   // Callback once the context data is retrieved.
+   void OnContextInfoRetrieved(enterprise_signals::ContextInfo context_info);
+ 
+   std::unique_ptr<enterprise_signals::ContextInfoFetcher> context_info_fetcher_;
++#endif
+ };
+ 
+ class EnterpriseReportingPrivateGetCertificateFunction
+@@ -205,12 +207,14 @@ class EnterpriseReportingPrivateGetCertificateFunction
+   // ExtensionFunction:
+   ExtensionFunction::ResponseAction Run() override;
+ 
++#if !BUILDFLAG(IS_ANDROID)
+   // Callback invoked when |client_cert_fetcher_| is done fetching and selecting
+   // the client certificate.
+   void OnClientCertFetched(std::unique_ptr<net::ClientCertIdentity> cert);
+ 
+   std::unique_ptr<enterprise_signals::ClientCertificateFetcher>
+       client_cert_fetcher_;
++#endif
+ };
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+diff --git a/chrome/browser/extensions/api/feedback_private/chrome_feedback_private_delegate.cc b/chrome/browser/extensions/api/feedback_private/chrome_feedback_private_delegate.cc
+index f7b44dc..7841955 100644
+--- a/chrome/browser/extensions/api/feedback_private/chrome_feedback_private_delegate.cc
++++ b/chrome/browser/extensions/api/feedback_private/chrome_feedback_private_delegate.cc
+@@ -4,6 +4,12 @@
+ 
+ #include "chrome/browser/extensions/api/feedback_private/chrome_feedback_private_delegate.h"
+ 
++#include "build/build_config.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "base/task/single_thread_task_runner.h"
++#include "base/threading/thread_task_runner_handle.h"
++#endif
++
+ #include <memory>
+ #include <string>
+ 
+@@ -122,10 +128,17 @@ ChromeFeedbackPrivateDelegate::GetStrings(
+ void ChromeFeedbackPrivateDelegate::FetchSystemInformation(
+     content::BrowserContext* context,
+     system_logs::SysLogsFetcherCallback callback) const {
++#if BUILDFLAG(IS_ANDROID)
++  // Keep the async response contract without collecting desktop logs.
++  base::ThreadTaskRunnerHandle::Get()->PostTask(
++      FROM_HERE, base::BindOnce(std::move(callback),
++                                std::make_unique<system_logs::SystemLogsResponse>()));
++#else
+   // self-deleting object
+   auto* fetcher =
+       system_logs::BuildChromeSystemLogsFetcher(/*scrub_data=*/true);
+   fetcher->Fetch(std::move(callback));
++#endif
+ }
+ 
+ #if BUILDFLAG(IS_CHROMEOS_ASH)
+@@ -269,7 +282,11 @@ void ChromeFeedbackPrivateDelegate::NotifyFeedbackDelayed() const {
+ feedback::FeedbackUploader*
+ ChromeFeedbackPrivateDelegate::GetFeedbackUploaderForContext(
+     content::BrowserContext* context) const {
++#if BUILDFLAG(IS_ANDROID)
++  return nullptr;
++#else
+   return feedback::FeedbackUploaderFactoryChrome::GetForBrowserContext(context);
++#endif
+ }
+ 
+ }  // namespace extensions
+diff --git a/chrome/browser/extensions/api/file_system/chrome_file_system_delegate.cc b/chrome/browser/extensions/api/file_system/chrome_file_system_delegate.cc
+index 0d8683a..80562ce 100644
+--- a/chrome/browser/extensions/api/file_system/chrome_file_system_delegate.cc
++++ b/chrome/browser/extensions/api/file_system/chrome_file_system_delegate.cc
+@@ -308,9 +308,15 @@ void ChromeFileSystemDelegate::ConfirmSensitiveDirectoryAccess(
+     content::WebContents* web_contents,
+     base::OnceClosure on_accept,
+     base::OnceClosure on_cancel) {
++#if BUILDFLAG(IS_ANDROID)
++  // No desktop directory consent UI. The Android document picker grants
++  // access to individual documents only.
++  std::move(on_cancel).Run();
++#else
+   CreateDirectoryAccessConfirmationDialog(has_write_permission, app_name,
+                                           web_contents, std::move(on_accept),
+                                           std::move(on_cancel));
++#endif
+ }
+ 
+ int ChromeFileSystemDelegate::GetDescriptionIdForAcceptType(
+diff --git a/chrome/browser/extensions/api/identity/identity_get_auth_token_function.cc b/chrome/browser/extensions/api/identity/identity_get_auth_token_function.cc
+index b377740..6a67327 100644
+--- a/chrome/browser/extensions/api/identity/identity_get_auth_token_function.cc
++++ b/chrome/browser/extensions/api/identity/identity_get_auth_token_function.cc
+@@ -366,7 +366,10 @@ void IdentityGetAuthTokenFunction::StartSigninFlow() {
+   // If the signin flow fails, don't display the login prompt again.
+   should_prompt_for_signin_ = false;
+ 
+-#if BUILDFLAG(IS_CHROMEOS_ASH)
++#if BUILDFLAG(IS_ANDROID)
++  // The Android account chooser cannot present the desktop sign-in dialog.
++  SigninFailed();
++#elif BUILDFLAG(IS_CHROMEOS_ASH)
+   // In normal mode (i.e. non-kiosk mode), the user has to log out to
+   // re-establish credentials. Let the global error popup handle everything.
+   // In kiosk mode, interactive sign-in is not supported.
+@@ -890,12 +893,16 @@ void IdentityGetAuthTokenFunction::StartGaiaRequest(
+ }
+ 
+ void IdentityGetAuthTokenFunction::ShowExtensionLoginPrompt() {
++#if BUILDFLAG(IS_ANDROID)
++  SigninFailed();
++#else
+   const CoreAccountInfo& account = token_key_.account_info;
+   std::string email_hint =
+       account.IsEmpty() ? email_for_default_web_account_ : account.email;
+ 
+   signin_ui_util::ShowExtensionSigninPrompt(GetProfile(),
+                                             IsPrimaryAccountOnly(), email_hint);
++#endif
+ }
+ 
+ void IdentityGetAuthTokenFunction::ShowRemoteConsentDialog(
+diff --git a/chrome/browser/extensions/api/management/chrome_management_api_delegate.cc b/chrome/browser/extensions/api/management/chrome_management_api_delegate.cc
+index fdf0443..c5abf52 100644
+--- a/chrome/browser/extensions/api/management/chrome_management_api_delegate.cc
++++ b/chrome/browser/extensions/api/management/chrome_management_api_delegate.cc
+@@ -12,6 +12,15 @@
+ #include "base/strings/strcat.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "build/build_config.h"
++
++#if BUILDFLAG(IS_ANDROID)
++#include "base/memory/scoped_refptr.h"
++#include "chrome/browser/extensions/kiwi_android_confirm.h"
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#include "chrome/grit/generated_resources.h"
++#include "extensions/browser/management_policy.h"
++#include "ui/base/l10n/l10n_util.h"
++#endif
+ #include "build/chromeos_buildflags.h"
+ #include "chrome/browser/apps/app_service/app_launch_params.h"
+ #include "chrome/browser/apps/app_service/app_service_proxy.h"
+@@ -172,6 +181,38 @@ class ManagementSetEnabledFunctionInstallPromptDelegate
+       weak_factory_{this};
+ };
+ 
++#if BUILDFLAG(IS_ANDROID)
++// Android uses a tab-scoped confirmation instead of a Views dialog.
++// Keep the original target alive so a new install with the same ID cannot
++// inherit an old confirmation.
++void FinishAndroidUninstall(
++    scoped_refptr<extensions::ManagementUninstallFunctionBase> function,
++    scoped_refptr<const extensions::Extension> target,
++    bool accepted) {
++  auto* context = function->browser_context();
++  std::u16string error;
++  bool removed = false;
++  if (accepted && context) {
++    auto* registry = extensions::ExtensionRegistry::Get(context);
++    auto* system = extensions::ExtensionSystem::Get(context);
++    auto* policy = system ? system->management_policy() : nullptr;
++    if (registry && policy && system->extension_service() &&
++        registry->GetExtensionById(target->id(),
++                                   extensions::ExtensionRegistry::EVERYTHING) ==
++            target.get() &&
++        policy->UserMayModifySettings(target.get(), nullptr) &&
++        !policy->MustRemainInstalled(target.get(), nullptr)) {
++      const auto* source = function->extension();
++      auto reason = source && source->id() == extensions::kWebStoreAppId
++                        ? extensions::UNINSTALL_REASON_CHROME_WEBSTORE
++                        : extensions::UNINSTALL_REASON_MANAGEMENT_API;
++      removed = system->extension_service()->UninstallExtension(
++          target->id(), reason, &error);
++    }
++  }
++  function->OnExtensionUninstallDialogClosed(removed, error);
++}
++#else
+ class ManagementUninstallFunctionUninstallDialogDelegate
+     : public extensions::ExtensionUninstallDialog::Delegate,
+       public extensions::UninstallDialogDelegate {
+@@ -415,6 +456,7 @@ void OnWebAppInstallabilityChecked(
+   }
+   NOTREACHED();
+ }
++#endif
+ 
+ }  // namespace
+ 
+@@ -425,6 +467,10 @@ ChromeManagementAPIDelegate::~ChromeManagementAPIDelegate() = default;
+ void ChromeManagementAPIDelegate::LaunchAppFunctionDelegate(
+     const extensions::Extension* extension,
+     content::BrowserContext* context) const {
++#if BUILDFLAG(IS_ANDROID)
++  // The Android API entry point rejects desktop app launches.
++  NOTREACHED();
++#else
+   // Look at prefs to find the right launch container.
+   // If the user has not set a preference, the default launch value will be
+   // returned.
+@@ -452,6 +498,7 @@ void ChromeManagementAPIDelegate::LaunchAppFunctionDelegate(
+ 
+   extensions::RecordAppLaunchType(extension_misc::APP_LAUNCH_EXTENSION_API,
+                                   extension->GetType());
++#endif
+ }
+ 
+ GURL ChromeManagementAPIDelegate::GetFullLaunchURL(
+@@ -492,15 +539,39 @@ ChromeManagementAPIDelegate::UninstallFunctionDelegate(
+     extensions::ManagementUninstallFunctionBase* function,
+     const extensions::Extension* target_extension,
+     bool show_programmatic_uninstall_ui) const {
++#if BUILDFLAG(IS_ANDROID)
++  const auto name = base::UTF8ToUTF16(target_extension->name());
++  const auto message =
++      show_programmatic_uninstall_ui && function->extension()
++          ? l10n_util::GetStringFUTF16(
++                IDS_EXTENSION_PROGRAMMATIC_UNINSTALL_PROMPT_HEADING,
++                base::UTF8ToUTF16(function->extension()->name()), name)
++          : l10n_util::GetStringFUTF16(IDS_EXTENSION_UNINSTALL_PROMPT_HEADING,
++                                       name);
++  auto* profile = Profile::FromBrowserContext(function->browser_context());
++  auto* tab = extensions::android_tabs::Active(
++      extensions::android_tabs::Current(profile, false,
++                                         function->GetSenderWebContents()));
++  extensions::ConfirmAndroidExtensionAction(
++      tab, message,
++      base::BindOnce(&FinishAndroidUninstall, base::WrapRefCounted(function),
++                     scoped_refptr<const extensions::Extension>(target_extension)));
++  return nullptr;
++#else
+   return std::unique_ptr<extensions::UninstallDialogDelegate>(
+       new ManagementUninstallFunctionUninstallDialogDelegate(
+           function, target_extension, show_programmatic_uninstall_ui));
++#endif
+ }
+ 
+ bool ChromeManagementAPIDelegate::CreateAppShortcutFunctionDelegate(
+     extensions::ManagementCreateAppShortcutFunction* function,
+     const extensions::Extension* extension,
+     std::string* error) const {
++#if BUILDFLAG(IS_ANDROID)
++  *error = "Use Add to Home screen from the Android browser menu.";
++  return false;
++#else
+   Browser* browser = chrome::FindBrowserWithProfile(
+       Profile::FromBrowserContext(function->browser_context()));
+   if (!browser) {
+@@ -516,6 +587,7 @@ bool ChromeManagementAPIDelegate::CreateAppShortcutFunctionDelegate(
+                      function));
+ 
+   return true;
++#endif
+ }
+ 
+ std::unique_ptr<extensions::AppForLinkDelegate>
+@@ -524,6 +596,10 @@ ChromeManagementAPIDelegate::GenerateAppForLinkFunctionDelegate(
+     content::BrowserContext* context,
+     const std::string& title,
+     const GURL& launch_url) const {
++#if BUILDFLAG(IS_ANDROID)
++  // Desktop web app generation is rejected before the async delegate call.
++  return nullptr;
++#else
+   favicon::FaviconService* favicon_service =
+       FaviconServiceFactory::GetForProfile(Profile::FromBrowserContext(context),
+                                            ServiceAccessType::EXPLICIT_ACCESS);
+@@ -539,18 +615,26 @@ ChromeManagementAPIDelegate::GenerateAppForLinkFunctionDelegate(
+       &delegate->cancelable_task_tracker_);
+ 
+   return std::unique_ptr<extensions::AppForLinkDelegate>(delegate);
++#endif
+ }
+ 
+ bool ChromeManagementAPIDelegate::CanContextInstallWebApps(
+     content::BrowserContext* context) const {
++#if BUILDFLAG(IS_ANDROID)
++  return false;
++#else
+   return web_app::AreWebAppsUserInstallable(
+       Profile::FromBrowserContext(context));
++#endif
+ }
+ 
+ void ChromeManagementAPIDelegate::InstallOrLaunchReplacementWebApp(
+     content::BrowserContext* context,
+     const GURL& web_app_url,
+     InstallOrLaunchWebAppCallback callback) const {
++#if BUILDFLAG(IS_ANDROID)
++  std::move(callback).Run(InstallOrLaunchWebAppResult::kUnknownError);
++#else
+ #if BUILDFLAG(IS_CHROMEOS_ASH)
+   // Avoid accessing the WebAppProvider when web apps are enabled in Lacros (and
+   // thus disabled in Ash).
+@@ -578,6 +662,7 @@ void ChromeManagementAPIDelegate::InstallOrLaunchReplacementWebApp(
+       web_app_url, webapps::WebappInstallSource::MANAGEMENT_API,
+       base::BindOnce(&OnWebAppInstallabilityChecked, profile,
+                      std::move(callback)));
++#endif
+ }
+ 
+ bool ChromeManagementAPIDelegate::CanContextInstallAndroidApps(
+@@ -653,7 +738,9 @@ void ChromeManagementAPIDelegate::EnableExtension(
+   // for, and received parent permission to install the extension.
+   SupervisedUserService* supervised_user_service =
+       SupervisedUserServiceFactory::GetForBrowserContext(context);
++#if !BUILDFLAG(IS_ANDROID)
+   supervised_user_service->AddExtensionApproval(*extension);
++#endif
+   supervised_user_service->RecordExtensionEnablementUmaMetrics(
+       /*enabled=*/true);
+ #endif  // BUILDFLAG(ENABLE_SUPERVISED_USERS)
+diff --git a/chrome/browser/extensions/api/passwords_private/passwords_private_delegate_impl.cc b/chrome/browser/extensions/api/passwords_private/passwords_private_delegate_impl.cc
+index 232dc18..bfb2a70 100644
+--- a/chrome/browser/extensions/api/passwords_private/passwords_private_delegate_impl.cc
++++ b/chrome/browser/extensions/api/passwords_private/passwords_private_delegate_impl.cc
+@@ -645,6 +645,9 @@ PasswordsPrivateDelegateImpl::GetPasswordCheckStatus() {
+ void PasswordsPrivateDelegateImpl::StartAutomatedPasswordChange(
+     const api::passwords_private::InsecureCredential& credential,
+     StartAutomatedPasswordChangeCallback callback) {
++#if BUILDFLAG(IS_ANDROID)
++  std::move(callback).Run(false);
++#else
+   if (!credential.change_password_url) {
+     std::move(callback).Run(false);
+     return;
+@@ -672,6 +675,7 @@ void PasswordsPrivateDelegateImpl::StartAutomatedPasswordChange(
+       navigation_handle.get()->GetWebContents());
+   apc_client->Start(url, credential.username,
+                     /*skip_login=*/false, std::move(callback));
++#endif
+ }
+ 
+ password_manager::InsecureCredentialsManager*
+diff --git a/chrome/browser/extensions/api/runtime/chrome_runtime_api_delegate.cc b/chrome/browser/extensions/api/runtime/chrome_runtime_api_delegate.cc
+index f3b5d90..5e09fd2 100644
+--- a/chrome/browser/extensions/api/runtime/chrome_runtime_api_delegate.cc
++++ b/chrome/browser/extensions/api/runtime/chrome_runtime_api_delegate.cc
+@@ -18,6 +18,11 @@
+ #include "base/time/tick_clock.h"
+ #include "base/time/time.h"
+ #include "build/build_config.h"
++
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#include "content/public/browser/page_navigator.h"
++#endif
+ #include "build/chromeos_buildflags.h"
+ #include "chrome/browser/extensions/extension_service.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
+@@ -266,6 +271,19 @@ bool ChromeRuntimeAPIDelegate::CheckForUpdates(const std::string& extension_id,
+ 
+ void ChromeRuntimeAPIDelegate::OpenURL(const GURL& uninstall_url) {
+   Profile* profile = Profile::FromBrowserContext(browser_context_);
++#if BUILDFLAG(IS_ANDROID)
++  if (!uninstall_url.SchemeIsHTTPOrHTTPS() || profile->IsOffTheRecord())
++    return;
++  auto* tab = extensions::android_tabs::Active(
++      extensions::android_tabs::Current(profile, false, nullptr));
++  if (!tab)
++    return;
++  content::OpenURLParams params(
++      uninstall_url, content::Referrer(), WindowOpenDisposition::NEW_FOREGROUND_TAB,
++      ui::PAGE_TRANSITION_CLIENT_REDIRECT, /*is_renderer_initiated=*/false);
++  params.user_gesture = false;
++  tab->OpenURL(params);
++#else
+   Browser* browser = chrome::FindLastActiveWithProfile(profile);
+   if (!browser)
+     browser = Browser::Create(Browser::CreateParams(profile, false));
+@@ -277,6 +295,7 @@ void ChromeRuntimeAPIDelegate::OpenURL(const GURL& uninstall_url) {
+   params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+   params.user_gesture = false;
+   Navigate(&params);
++#endif
+ }
+ 
+ bool ChromeRuntimeAPIDelegate::GetPlatformInfo(PlatformInfo* info) {
+diff --git a/chrome/browser/extensions/api/safe_browsing_private/safe_browsing_private_event_router.cc b/chrome/browser/extensions/api/safe_browsing_private/safe_browsing_private_event_router.cc
+index 0f4f148..120135d 100644
+--- a/chrome/browser/extensions/api/safe_browsing_private/safe_browsing_private_event_router.cc
++++ b/chrome/browser/extensions/api/safe_browsing_private/safe_browsing_private_event_router.cc
+@@ -16,6 +16,10 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
+ #include "build/build_config.h"
++
++#if BUILDFLAG(IS_ANDROID)
++#include "components/signin/public/base/consent_level.h"
++#endif
+ #include "build/chromeos_buildflags.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/chrome_content_browser_client.h"
+@@ -246,9 +250,11 @@ SafeBrowsingPrivateEventRouter::SafeBrowsingPrivateEventRouter(
+   event_router_ = EventRouter::Get(context_);
+   identity_manager_ = IdentityManagerFactory::GetForProfile(
+       Profile::FromBrowserContext(context_));
++#if !BUILDFLAG(IS_ANDROID)
+   reporting_client_ =
+       enterprise_connectors::RealtimeReportingClientFactory::GetForProfile(
+           context);
++#endif
+ }
+ 
+ SafeBrowsingPrivateEventRouter::~SafeBrowsingPrivateEventRouter() = default;
+@@ -289,6 +295,7 @@ void SafeBrowsingPrivateEventRouter::OnPolicySpecifiedPasswordReuseDetected(
+     event_router_->BroadcastEvent(std::move(extension_event));
+   }
+ 
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value() ||
+@@ -308,6 +315,7 @@ void SafeBrowsingPrivateEventRouter::OnPolicySpecifiedPasswordReuseDetected(
+ 
+   reporting_client_->ReportRealtimeEvent(
+       kKeyPasswordReuseEvent, std::move(settings.value()), std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnPolicySpecifiedPasswordChanged(
+@@ -324,6 +332,7 @@ void SafeBrowsingPrivateEventRouter::OnPolicySpecifiedPasswordChanged(
+     event_router_->BroadcastEvent(std::move(extension_event));
+   }
+ 
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value() ||
+@@ -337,6 +346,7 @@ void SafeBrowsingPrivateEventRouter::OnPolicySpecifiedPasswordChanged(
+ 
+   reporting_client_->ReportRealtimeEvent(
+       kKeyPasswordChangedEvent, std::move(settings.value()), std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnDangerousDownloadOpened(
+@@ -365,6 +375,7 @@ void SafeBrowsingPrivateEventRouter::OnDangerousDownloadOpened(
+     event_router_->BroadcastEvent(std::move(extension_event));
+   }
+ 
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value() ||
+@@ -396,6 +407,7 @@ void SafeBrowsingPrivateEventRouter::OnDangerousDownloadOpened(
+   reporting_client_->ReportRealtimeEvent(kKeyDangerousDownloadEvent,
+                                          std::move(settings.value()),
+                                          std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnSecurityInterstitialShown(
+@@ -423,6 +435,7 @@ void SafeBrowsingPrivateEventRouter::OnSecurityInterstitialShown(
+     event_router_->BroadcastEvent(std::move(extension_event));
+   }
+ 
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value() ||
+@@ -445,6 +458,7 @@ void SafeBrowsingPrivateEventRouter::OnSecurityInterstitialShown(
+ 
+   reporting_client_->ReportRealtimeEvent(
+       kKeyInterstitialEvent, std::move(settings.value()), std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnSecurityInterstitialProceeded(
+@@ -472,6 +486,7 @@ void SafeBrowsingPrivateEventRouter::OnSecurityInterstitialProceeded(
+     event_router_->BroadcastEvent(std::move(extension_event));
+   }
+ 
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value() ||
+@@ -490,6 +505,7 @@ void SafeBrowsingPrivateEventRouter::OnSecurityInterstitialProceeded(
+ 
+   reporting_client_->ReportRealtimeEvent(
+       kKeyInterstitialEvent, std::move(settings.value()), std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnAnalysisConnectorResult(
+@@ -529,6 +545,7 @@ void SafeBrowsingPrivateEventRouter::OnDangerousDeepScanningResult(
+     const std::string& malware_category,
+     const std::string& evidence_locker_filepath,
+     const std::string& scan_id) {
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value() ||
+@@ -570,6 +587,7 @@ void SafeBrowsingPrivateEventRouter::OnDangerousDeepScanningResult(
+   reporting_client_->ReportRealtimeEvent(kKeyDangerousDownloadEvent,
+                                          std::move(settings.value()),
+                                          std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnSensitiveDataEvent(
+@@ -582,6 +600,7 @@ void SafeBrowsingPrivateEventRouter::OnSensitiveDataEvent(
+     const enterprise_connectors::ContentAnalysisResponse::Result& result,
+     const int64_t content_size,
+     safe_browsing::EventResult event_result) {
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value() ||
+@@ -613,6 +632,7 @@ void SafeBrowsingPrivateEventRouter::OnSensitiveDataEvent(
+ 
+   reporting_client_->ReportRealtimeEvent(
+       kKeySensitiveDataEvent, std::move(settings.value()), std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnAnalysisConnectorWarningBypassed(
+@@ -626,6 +646,7 @@ void SafeBrowsingPrivateEventRouter::OnAnalysisConnectorWarningBypassed(
+     const enterprise_connectors::ContentAnalysisResponse::Result& result,
+     const int64_t content_size,
+     absl::optional<std::u16string> user_justification) {
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value() ||
+@@ -660,6 +681,7 @@ void SafeBrowsingPrivateEventRouter::OnAnalysisConnectorWarningBypassed(
+ 
+   reporting_client_->ReportRealtimeEvent(
+       kKeySensitiveDataEvent, std::move(settings.value()), std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnUnscannedFileEvent(
+@@ -672,6 +694,7 @@ void SafeBrowsingPrivateEventRouter::OnUnscannedFileEvent(
+     const std::string& reason,
+     const int64_t content_size,
+     safe_browsing::EventResult event_result) {
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value() ||
+@@ -698,6 +721,7 @@ void SafeBrowsingPrivateEventRouter::OnUnscannedFileEvent(
+ 
+   reporting_client_->ReportRealtimeEvent(
+       kKeyUnscannedFileEvent, std::move(settings.value()), std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnDangerousDownloadEvent(
+@@ -723,6 +747,7 @@ void SafeBrowsingPrivateEventRouter::OnDangerousDownloadEvent(
+     const std::string& scan_id,
+     const int64_t content_size,
+     safe_browsing::EventResult event_result) {
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value() ||
+@@ -755,6 +780,7 @@ void SafeBrowsingPrivateEventRouter::OnDangerousDownloadEvent(
+   reporting_client_->ReportRealtimeEvent(kKeyDangerousDownloadEvent,
+                                          std::move(settings.value()),
+                                          std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnDangerousDownloadWarningBypassed(
+@@ -778,6 +804,7 @@ void SafeBrowsingPrivateEventRouter::OnDangerousDownloadWarningBypassed(
+     const std::string& mime_type,
+     const std::string& scan_id,
+     const int64_t content_size) {
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value() ||
+@@ -810,6 +837,7 @@ void SafeBrowsingPrivateEventRouter::OnDangerousDownloadWarningBypassed(
+   reporting_client_->ReportRealtimeEvent(kKeyDangerousDownloadEvent,
+                                          std::move(settings.value()),
+                                          std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnLoginEvent(
+@@ -817,6 +845,7 @@ void SafeBrowsingPrivateEventRouter::OnLoginEvent(
+     bool is_federated,
+     const url::Origin& federated_origin,
+     const std::u16string& username) {
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value()) {
+@@ -840,11 +869,13 @@ void SafeBrowsingPrivateEventRouter::OnLoginEvent(
+ 
+   reporting_client_->ReportRealtimeEvent(
+       kKeyLoginEvent, std::move(settings.value()), std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::OnPasswordBreach(
+     const std::string& trigger,
+     const std::vector<std::pair<GURL, std::u16string>>& identities) {
++#if !BUILDFLAG(IS_ANDROID)
+   absl::optional<enterprise_connectors::ReportingSettings> settings =
+       reporting_client_->GetReportingSettings();
+   if (!settings.has_value()) {
+@@ -882,6 +913,7 @@ void SafeBrowsingPrivateEventRouter::OnPasswordBreach(
+ 
+   reporting_client_->ReportRealtimeEvent(
+       kKeyPasswordBreachEvent, std::move(settings.value()), std::move(event));
++#endif
+ }
+ 
+ void SafeBrowsingPrivateEventRouter::SetIdentityManagerForTesting(
+@@ -890,7 +922,13 @@ void SafeBrowsingPrivateEventRouter::SetIdentityManagerForTesting(
+ }
+ 
+ std::string SafeBrowsingPrivateEventRouter::GetProfileUserName() const {
++#if BUILDFLAG(IS_ANDROID)
++  return identity_manager_ ? identity_manager_->GetPrimaryAccountInfo(
++                                 signin::ConsentLevel::kSignin).email
++                           : std::string();
++#else
+   return safe_browsing::GetProfileEmail(identity_manager_);
++#endif
+ }
+ 
+ }  // namespace extensions
+diff --git a/chrome/browser/extensions/api/safe_browsing_private/safe_browsing_private_event_router_factory.cc b/chrome/browser/extensions/api/safe_browsing_private/safe_browsing_private_event_router_factory.cc
+index 331da57..5df3708 100644
+--- a/chrome/browser/extensions/api/safe_browsing_private/safe_browsing_private_event_router_factory.cc
++++ b/chrome/browser/extensions/api/safe_browsing_private/safe_browsing_private_event_router_factory.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/extensions/api/safe_browsing_private/safe_browsing_private_event_router_factory.h"
+ 
++#include "build/build_config.h"
++
+ #include "chrome/browser/enterprise/connectors/connectors_service.h"
+ #include "chrome/browser/enterprise/connectors/reporting/realtime_reporting_client_factory.h"
+ #include "chrome/browser/extensions/api/safe_browsing_private/safe_browsing_private_event_router.h"
+@@ -35,9 +37,11 @@ SafeBrowsingPrivateEventRouterFactory::SafeBrowsingPrivateEventRouterFactory()
+           BrowserContextDependencyManager::GetInstance()) {
+   DependsOn(ExtensionsBrowserClient::Get()->GetExtensionSystemFactory());
+   DependsOn(IdentityManagerFactory::GetInstance());
++#if !BUILDFLAG(IS_ANDROID)
+   DependsOn(enterprise_connectors::ConnectorsServiceFactory::GetInstance());
+   DependsOn(
+       enterprise_connectors::RealtimeReportingClientFactory::GetInstance());
++#endif
+ }
+ 
+ SafeBrowsingPrivateEventRouterFactory::
+diff --git a/chrome/browser/extensions/api/search/search_api.cc b/chrome/browser/extensions/api/search/search_api.cc
+index 458294a..ce46ae2 100644
+--- a/chrome/browser/extensions/api/search/search_api.cc
++++ b/chrome/browser/extensions/api/search/search_api.cc
+@@ -4,6 +4,11 @@
+ 
+ #include "chrome/browser/extensions/api/search/search_api.h"
+ 
++#include "build/build_config.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_page.h"
++#endif
++
+ #include "base/strings/stringprintf.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
+@@ -19,6 +24,7 @@ namespace extensions {
+ 
+ namespace {
+ 
++#if !BUILDFLAG(IS_ANDROID)
+ void NavigateToURL(WindowOpenDisposition disposition,
+                    Browser* browser,
+                    const GURL& url) {
+@@ -27,6 +33,7 @@ void NavigateToURL(WindowOpenDisposition disposition,
+   navigate_params.disposition = disposition;
+   Navigate(&navigate_params);
+ }
++#endif
+ 
+ }  // namespace
+ 
+@@ -68,6 +75,12 @@ ExtensionFunction::ResponseAction SearchQueryFunction::Run() {
+     DCHECK_EQ(Disposition::DISPOSITION_NONE, disposition);
+   }
+ 
++#if BUILDFLAG(IS_ANDROID)
++  if (!web_contents)
++    web_contents = android_tabs::CurrentPage(this);
++  if (!web_contents)
++    return RespondNow(Error("No active browser."));
++#else
+   // If the extension didn't specify a tab, we need to find a browser to use.
+   Browser* browser = nullptr;
+   if (!web_contents) {
+@@ -92,6 +105,7 @@ ExtensionFunction::ResponseAction SearchQueryFunction::Run() {
+ 
+   DCHECK(browser ||
+          (web_contents && disposition == Disposition::DISPOSITION_NONE));
++#endif
+ 
+   // GURL for default search provider.
+   TemplateURLService* url_service =
+@@ -112,12 +126,27 @@ ExtensionFunction::ResponseAction SearchQueryFunction::Run() {
+           ui::PageTransition::PAGE_TRANSITION_FROM_API,
+           /*extra_header=*/std::string());
+       break;
++#if BUILDFLAG(IS_ANDROID)
++    case Disposition::DISPOSITION_NEW_TAB: {
++      ExtensionTabUtil::OpenTabParams options;
++      options.url = std::make_unique<std::string>(url.spec());
++      std::string error;
++      std::unique_ptr<base::DictionaryValue> result(
++          ExtensionTabUtil::OpenTab(this, options, user_gesture(), &error));
++      if (!result)
++        return RespondNow(Error(error));
++      break;
++    }
++    case Disposition::DISPOSITION_NEW_WINDOW:
++      return RespondNow(Error("Android manages the browser's activity windows."));
++#else
+     case Disposition::DISPOSITION_NEW_TAB:
+       NavigateToURL(WindowOpenDisposition::NEW_FOREGROUND_TAB, browser, url);
+       break;
+     case Disposition::DISPOSITION_NEW_WINDOW:
+       NavigateToURL(WindowOpenDisposition::NEW_WINDOW, browser, url);
+       break;
++#endif
+   }
+ 
+   return RespondNow(NoArguments());
+diff --git a/chrome/browser/extensions/api/sessions/sessions_api.cc b/chrome/browser/extensions/api/sessions/sessions_api.cc
+index cbf6bc8..c2d63d2 100644
+--- a/chrome/browser/extensions/api/sessions/sessions_api.cc
++++ b/chrome/browser/extensions/api/sessions/sessions_api.cc
+@@ -4,6 +4,11 @@
+ 
+ #include "chrome/browser/extensions/api/sessions/sessions_api.h"
+ 
++#include "build/build_config.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#endif
++
+ #include <stddef.h>
+ 
+ #include <algorithm>
+@@ -450,6 +455,7 @@ ExtensionFunction::ResponseValue SessionsRestoreFunction::GetRestoredTabResult(
+   return ArgumentList(Restore::Results::Create(*restored_session));
+ }
+ 
++#if !BUILDFLAG(IS_ANDROID)
+ ExtensionFunction::ResponseValue
+ SessionsRestoreFunction::GetRestoredWindowResult(int window_id) {
+   Browser* browser = nullptr;
+@@ -594,11 +600,54 @@ ExtensionFunction::ResponseValue SessionsRestoreFunction::RestoreForeignSession(
+   return GetRestoredWindowResult(ExtensionTabUtil::GetWindowId(browsers[0]));
+ }
+ 
++#endif
+ ExtensionFunction::ResponseAction SessionsRestoreFunction::Run() {
+   std::unique_ptr<Restore::Params> params(Restore::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
+ 
+   Profile* profile = Profile::FromBrowserContext(browser_context());
++#if BUILDFLAG(IS_ANDROID)
++  if (profile->IsOffTheRecord())
++    return RespondNow(Error(kRestoreInIncognitoError));
++  auto* model = android_tabs::Current(profile, false, GetSenderWebContents());
++  if (!model || model->IsSessionRestoreInProgress() ||
++      !model->GetLiveTabContext())
++    return RespondNow(Error(kNoBrowserToRestoreSession));
++  auto* service = TabRestoreServiceFactory::GetForProfile(profile);
++  if (!service || service->entries().empty())
++    return RespondNow(Error(kNoRecentlyClosedSessionsError));
++
++  // Restore through this profile's Android LiveTabContext. Do not convert a
++  // foreign session ID or a desktop window ID to a local tab ID.
++  const auto& entries = service->entries();
++  auto entry = entries.end();
++  if (params->session_id) {
++    std::unique_ptr<SessionId> requested(SessionId::Parse(*params->session_id));
++    if (!requested || requested->IsForeign())
++      return RespondNow(Error(kInvalidSessionIdError, *params->session_id));
++    entry = std::find_if(entries.begin(), entries.end(), [&](const auto& item) {
++      return item->id.id() == requested->id() &&
++             item->type == sessions::TabRestoreService::TAB;
++    });
++    if (entry == entries.end())
++      return RespondNow(Error(kInvalidSessionIdError, *params->session_id));
++  } else {
++    entry = std::find_if(entries.begin(), entries.end(), [](const auto& item) {
++      return item->type == sessions::TabRestoreService::TAB;
++    });
++    if (entry == entries.end())
++      return RespondNow(Error(kNoRecentlyClosedSessionsError));
++  }
++  const auto id = (*entry)->id;
++  const auto restored = service->RestoreEntryById(
++      model->GetLiveTabContext(), id, WindowOpenDisposition::NEW_FOREGROUND_TAB);
++  if (restored.empty() || !restored.front())
++    return RespondNow(Error(kNoRecentlyClosedSessionsError));
++  auto* tab = static_cast<sessions::ContentLiveTab*>(restored.front())->web_contents();
++  if (!tab || tab->GetBrowserContext() != profile)
++    return RespondNow(Error(kNoRecentlyClosedSessionsError));
++  return RespondNow(GetRestoredTabResult(tab));
++#else
+   Browser* browser = chrome::FindBrowserWithProfile(profile);
+   if (!browser)
+     return RespondNow(Error(kNoBrowserToRestoreSession));
+@@ -619,6 +668,7 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::Run() {
+   return RespondNow(session_id->IsForeign()
+                         ? RestoreForeignSession(*session_id, browser)
+                         : RestoreLocalSession(*session_id, browser));
++#endif
+ }
+ 
+ SessionsEventRouter::SessionsEventRouter(Profile* profile)
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+index 109786e..57a379f 100644
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -889,9 +889,11 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+       settings_api::PrefType::PREF_TYPE_BOOLEAN;
+ #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
+ 
++#if !BUILDFLAG(IS_ANDROID)
+   // Media Remoting settings.
+   (*s_allowlist)[media_router::prefs::kMediaRouterMediaRemotingEnabled] =
+       settings_api::PrefType::PREF_TYPE_BOOLEAN;
++#endif
+ 
+ #if BUILDFLAG(IS_WIN)
+   // SwReporter settings.
+diff --git a/chrome/browser/extensions/api/system_private/system_private_api.cc b/chrome/browser/extensions/api/system_private/system_private_api.cc
+index bd592cb..093b876 100644
+--- a/chrome/browser/extensions/api/system_private/system_private_api.cc
++++ b/chrome/browser/extensions/api/system_private/system_private_api.cc
+@@ -113,6 +113,8 @@ ExtensionFunction::ResponseAction SystemPrivateGetUpdateStatusFunction::Run() {
+     default:
+       NOTREACHED();
+   }
++#elif BUILDFLAG(IS_ANDROID)
++  state = kNotAvailableState;
+ #else
+   if (UpgradeDetector::GetInstance()->notify_upgrade()) {
+     state = kNeedRestartState;
+diff --git a/chrome/browser/extensions/api/tab_capture/tab_capture_api.cc b/chrome/browser/extensions/api/tab_capture/tab_capture_api.cc
+index a953ce3..bf5f3f4 100644
+--- a/chrome/browser/extensions/api/tab_capture/tab_capture_api.cc
++++ b/chrome/browser/extensions/api/tab_capture/tab_capture_api.cc
+@@ -6,6 +6,11 @@
+ 
+ #include "chrome/browser/extensions/api/tab_capture/tab_capture_api.h"
+ 
++#include "build/build_config.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_page.h"
++#endif
++
+ #include <algorithm>
+ #include <memory>
+ #include <set>
+@@ -113,6 +118,7 @@ void AddMediaStreamSourceConstraints(content::WebContents* target_contents,
+   }
+ }
+ 
++#if !BUILDFLAG(IS_ANDROID)
+ // Find the last-active browser that matches a profile this ExtensionFunction
+ // can access.  We can't use FindLastActiveWithProfile() because we may want to
+ // include incognito profile browsers.
+@@ -133,6 +139,7 @@ Browser* GetLastActiveBrowser(const Profile* profile,
+ 
+   return target_browser;
+ }
++#endif
+ 
+ // Get the id of the allowlisted extension. At the moment two switches can
+ // contain it. Prioritize the non-deprecated one.
+@@ -153,6 +160,9 @@ ExtensionFunction::ResponseAction TabCaptureCaptureFunction::Run() {
+       TabCapture::Capture::Params::Create(args());
+   EXTENSION_FUNCTION_VALIDATE(params);
+ 
++#if BUILDFLAG(IS_ANDROID)
++  auto* target_contents = android_tabs::CurrentPage(this);
++#else
+   Profile* profile = Profile::FromBrowserContext(browser_context());
+   const bool match_incognito_profile = include_incognito_information();
+   Browser* target_browser =
+@@ -162,6 +172,7 @@ ExtensionFunction::ResponseAction TabCaptureCaptureFunction::Run() {
+ 
+   content::WebContents* target_contents =
+       target_browser->tab_strip_model()->GetActiveWebContents();
++#endif
+   if (!target_contents)
+     return RespondNow(Error(kFindingTabError));
+ 
+@@ -200,6 +211,8 @@ ExtensionFunction::ResponseAction TabCaptureCaptureFunction::Run() {
+   DesktopMediaID source =
+       BuildDesktopMediaID(target_contents, &params->options);
+   TabCaptureRegistry* registry = TabCaptureRegistry::Get(browser_context());
++  if (!registry)
++    return RespondNow(Error(kFindingTabError));
+   std::string device_id = registry->AddRequest(
+       target_contents, extension_id, false, extension()->url(), source,
+       extension()->name(), extension_web_contents);
+@@ -236,11 +249,14 @@ ExtensionFunction::ResponseAction TabCaptureGetMediaStreamIdFunction::Run() {
+   content::WebContents* target_contents = nullptr;
+   if (params->options && params->options->target_tab_id) {
+     if (!ExtensionTabUtil::GetTabById(*(params->options->target_tab_id),
+-                                      browser_context(), true,
++                                      browser_context(), include_incognito_information(),
+                                       &target_contents)) {
+       return RespondNow(Error(kInvalidTabIdError));
+     }
+   } else {
++#if BUILDFLAG(IS_ANDROID)
++    target_contents = android_tabs::CurrentPage(this);
++#else
+     Profile* profile = Profile::FromBrowserContext(browser_context());
+     const bool match_incognito_profile = include_incognito_information();
+     Browser* target_browser =
+@@ -249,6 +265,7 @@ ExtensionFunction::ResponseAction TabCaptureGetMediaStreamIdFunction::Run() {
+       return RespondNow(Error(kFindingTabError));
+ 
+     target_contents = target_browser->tab_strip_model()->GetActiveWebContents();
++#endif
+   }
+   if (!target_contents)
+     return RespondNow(Error(kFindingTabError));
+@@ -270,7 +287,7 @@ ExtensionFunction::ResponseAction TabCaptureGetMediaStreamIdFunction::Run() {
+   GURL origin;
+   if (params->options && params->options->consumer_tab_id) {
+     if (!ExtensionTabUtil::GetTabById(*(params->options->consumer_tab_id),
+-                                      browser_context(), true,
++                                      browser_context(), include_incognito_information(),
+                                       &consumer_contents)) {
+       return RespondNow(Error(kInvalidTabIdError));
+     }
+@@ -295,6 +312,8 @@ ExtensionFunction::ResponseAction TabCaptureGetMediaStreamIdFunction::Run() {
+ 
+   DesktopMediaID source = BuildDesktopMediaID(target_contents, nullptr);
+   TabCaptureRegistry* registry = TabCaptureRegistry::Get(browser_context());
++  if (!registry)
++    return RespondNow(Error(kFindingTabError));
+   std::string device_id =
+       registry->AddRequest(target_contents, extension_id, false, origin, source,
+                            consumer_name, consumer_contents);
+diff --git a/chrome/browser/extensions/api/tab_groups/tab_groups_util.cc b/chrome/browser/extensions/api/tab_groups/tab_groups_util.cc
+index d8eece1..f751fba 100644
+--- a/chrome/browser/extensions/api/tab_groups/tab_groups_util.cc
++++ b/chrome/browser/extensions/api/tab_groups/tab_groups_util.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/extensions/api/tab_groups/tab_groups_util.h"
+ 
++#include "build/build_config.h"
++
+ #include "base/hash/hash.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/utf_string_conversions.h"
+@@ -32,9 +34,11 @@ int GetGroupId(const tab_groups::TabGroupId& id) {
+ }
+ 
+ int GetWindowIdOfGroup(const tab_groups::TabGroupId& id) {
++#if !BUILDFLAG(IS_ANDROID)
+   Browser* browser = chrome::FindBrowserWithGroup(id, nullptr);
+   if (browser)
+     return browser->session_id().id();
++#endif
+   return -1;
+ }
+ 
+@@ -54,6 +58,9 @@ std::unique_ptr<api::tab_groups::TabGroup> CreateTabGroupObject(
+ 
+ std::unique_ptr<api::tab_groups::TabGroup> CreateTabGroupObject(
+     const tab_groups::TabGroupId& id) {
++#if BUILDFLAG(IS_ANDROID)
++  return nullptr;
++#else
+   Browser* browser = chrome::FindBrowserWithGroup(id, nullptr);
+   if (!browser)
+     return nullptr;
+@@ -66,6 +73,7 @@ std::unique_ptr<api::tab_groups::TabGroup> CreateTabGroupObject(
+   DCHECK(visual_data);
+ 
+   return CreateTabGroupObject(id, *visual_data);
++#endif
+ }
+ 
+ bool GetGroupById(int group_id,
+@@ -78,6 +86,9 @@ bool GetGroupById(int group_id,
+   if (group_id == -1)
+     return false;
+ 
++#if BUILDFLAG(IS_ANDROID)
++  *error =
++#else
+   Profile* profile = Profile::FromBrowserContext(browser_context);
+   Profile* incognito_profile =
+       include_incognito && profile->HasPrimaryOTRProfile()
+@@ -108,6 +119,7 @@ bool GetGroupById(int group_id,
+   }
+ 
+   *error =
++#endif
+       ErrorUtils::FormatErrorMessage(tab_groups_constants::kGroupNotFoundError,
+                                      base::NumberToString(group_id));
+   return false;
+diff --git a/chrome/browser/extensions/api/tabs/tabs_api.cc b/chrome/browser/extensions/api/tabs/tabs_api.cc
+index 0890254..963904c 100644
+--- a/chrome/browser/extensions/api/tabs/tabs_api.cc
++++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
+@@ -31,6 +31,10 @@
+ #include "base/task/thread_pool.h"
+ #include "base/threading/thread_task_runner_handle.h"
+ #include "build/build_config.h"
++
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_page.h"
++#endif
+ #include "build/chromeos_buildflags.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/extensions/api/tab_groups/tab_groups_constants.h"
+@@ -232,30 +236,7 @@ TabModel* ResolveAndroidWindow(ExtensionFunction* function, int window_id) {
+   return android_tabs::ById(profile, include_incognito, window_id);
+ }
+ 
+-// A Kiwi action popup occupies a tab. Only that popup may treat the page
+-// that opened it as active. Do not change window focus or captureVisibleTab.
+-int ActivePageIndex(ExtensionFunction* function, TabModel* model) {
+-  if (!model)
+-    return -1;
+-  const int index = model->GetActiveIndex();
+-  auto* sender = android_tabs::At(model, index);
+-  const Extension* extension = function->extension();
+-  if (!extension || !sender || sender != function->GetSenderWebContents())
+-    return index;
+-  const GURL& url = sender->GetLastCommittedURL();
+-  if (!url.SchemeIs("chrome-extension") || url.host() != extension->id())
+-    return index;
+-  int previous = TabModelJniBridge::GetLastNonExtensionActiveIndex(model);
+-  auto* page = android_tabs::At(model, previous);
+-  if (!page || page == sender)
+-    return index;
+-  auto* actions = ExtensionActionManager::Get(model->GetProfile());
+-  auto* action = actions ? actions->GetExtensionAction(*extension) : nullptr;
+-  if (!action || !action->GetPopupUrl(ExtensionTabUtil::GetTabId(page))
+-                      .EqualsIgnoringRef(url))
+-    return index;
+-  return previous;
+-}
++using android_tabs::ActivePageIndex;
+ 
+ WebContents* ActivePage(ExtensionFunction* function) {
+   auto* model = ResolveAndroidWindow(function, extension_misc::kCurrentWindowId);
+diff --git a/chrome/browser/extensions/api/tabs/windows_util.cc b/chrome/browser/extensions/api/tabs/windows_util.cc
+index c31f538..d220057 100644
+--- a/chrome/browser/extensions/api/tabs/windows_util.cc
++++ b/chrome/browser/extensions/api/tabs/windows_util.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include <string>
++
++#include "build/build_config.h"
+ #include <vector>
+ 
+ #include "chrome/browser/extensions/api/tabs/windows_util.h"
+@@ -127,7 +129,12 @@ IncognitoResult ShouldOpenIncognitoWindow(Profile* profile,
+   if (incognito_result && !profile->IsGuestSession()) {
+     std::string first_url_erased;
+     for (size_t i = 0; i < urls->size();) {
++#if BUILDFLAG(IS_ANDROID)
++      // Never send privileged browser URLs to a private Android activity.
++      if ((*urls)[i].SchemeIsHTTPOrHTTPS() || (*urls)[i].IsAboutBlank()) {
++#else
+       if (IsURLAllowedInIncognito((*urls)[i], profile)) {
++#endif
+         i++;
+       } else {
+         if (first_url_erased.empty())
+diff --git a/chrome/browser/extensions/api/webstore_private/webstore_private_api.cc b/chrome/browser/extensions/api/webstore_private/webstore_private_api.cc
+index 4a09461..a071c8b 100644
+--- a/chrome/browser/extensions/api/webstore_private/webstore_private_api.cc
++++ b/chrome/browser/extensions/api/webstore_private/webstore_private_api.cc
+@@ -4,6 +4,11 @@
+ 
+ #include "chrome/browser/extensions/api/webstore_private/webstore_private_api.h"
+ 
++#include "build/build_config.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_confirm.h"
++#endif
++
+ #include <stddef.h>
+ 
+ #include <memory>
+@@ -243,9 +248,15 @@ void ShowBlockedByParentDialog(const Extension* extension,
+     return;
+   }
+ 
++#if BUILDFLAG(IS_ANDROID)
++  // The Web Store receives RESULT_BLOCKED_FOR_CHILD_ACCOUNT.
++  base::ThreadTaskRunnerHandle::Get()->PostTask(FROM_HERE,
++                                                std::move(done_callback));
++#else
+   chrome::ShowExtensionInstallBlockedByParentDialog(
+       chrome::ExtensionInstalledBlockedByParentDialogAction::kAdd, extension,
+       contents, std::move(done_callback));
++#endif
+ }
+ 
+ #endif  // BUILDFLAG(ENABLE_SUPERVISED_USERS)
+@@ -677,6 +688,11 @@ bool WebstorePrivateBeginInstallWithManifest3Function::
+     return false;
+   }
+ 
++#if BUILDFLAG(IS_ANDROID)
++  Respond(BuildResponse(api::webstore_private::RESULT_BLOCKED_FOR_CHILD_ACCOUNT,
++                        kParentBlockedExtensionInstallError));
++  return false;
++#else
+   ParentPermissionDialog::DoneCallback done_callback = base::BindOnce(
+       &WebstorePrivateBeginInstallWithManifest3Function::OnParentPermissionDone,
+       this);
+@@ -689,6 +705,7 @@ bool WebstorePrivateBeginInstallWithManifest3Function::
+   parent_permission_dialog_->ShowDialog();
+ 
+   return true;
++#endif
+ }
+ 
+ void WebstorePrivateBeginInstallWithManifest3Function::
+@@ -871,11 +888,20 @@ bool WebstorePrivateBeginInstallWithManifest3Function::ShouldShowFrictionDialog(
+ void WebstorePrivateBeginInstallWithManifest3Function::
+     ShowInstallFrictionDialog(content::WebContents* contents) {
+   friction_dialog_shown_ = true;
++#if BUILDFLAG(IS_ANDROID)
++  ConfirmAndroidExtensionAction(
++      contents, l10n_util::GetStringUTF16(
++                    IDS_EXTENSION_PROMPT_INSTALL_FRICTION_WARNING_TEXT),
++      base::BindOnce(&WebstorePrivateBeginInstallWithManifest3Function::
++                         OnFrictionPromptDone,
++                     this));
++#else
+   chrome::ShowExtensionInstallFrictionDialog(
+       contents,
+       base::BindOnce(&WebstorePrivateBeginInstallWithManifest3Function::
+                          OnFrictionPromptDone,
+                      this));
++#endif
+ }
+ 
+ void WebstorePrivateBeginInstallWithManifest3Function::ShowInstallDialog(
+@@ -933,9 +959,15 @@ void WebstorePrivateBeginInstallWithManifest3Function::
+     return;
+   }
+ 
++#if BUILDFLAG(IS_ANDROID)
++  // Return the policy failure and administrator message to the caller.
++  base::ThreadTaskRunnerHandle::Get()->PostTask(FROM_HERE,
++                                                std::move(done_callback));
++#else
+   chrome::ShowExtensionInstallBlockedDialog(
+       extension->id(), extension->name(), blocked_by_policy_error_message_,
+       image, contents, std::move(done_callback));
++#endif
+ }
+ 
+ WebstorePrivateCompleteInstallFunction::
+diff --git a/chrome/browser/extensions/extension_management.cc b/chrome/browser/extensions/extension_management.cc
+index 6dc5cce..faa7bff 100644
+--- a/chrome/browser/extensions/extension_management.cc
++++ b/chrome/browser/extensions/extension_management.cc
+@@ -272,9 +272,15 @@ bool ExtensionManagement::IsAllowedManifestType(
+     const std::string& extension_id) const {
+   // If a managed theme has been set for the current profile, theme extension
+   // installations are not allowed.
++#if BUILDFLAG(IS_ANDROID)
++  // Chrome desktop themes are not installable on Android.
++  if (manifest_type == Manifest::Type::TYPE_THEME)
++    return false;
++#else
+   if (manifest_type == Manifest::Type::TYPE_THEME &&
+       ThemeServiceFactory::GetForProfile(profile_)->UsingPolicyTheme())
+     return false;
++#endif
+ 
+   if (!global_settings_->has_restricted_allowed_types)
+     return true;
+diff --git a/chrome/browser/extensions/warning_badge_service.cc b/chrome/browser/extensions/warning_badge_service.cc
+index 74083ca..bb2f62c 100644
+--- a/chrome/browser/extensions/warning_badge_service.cc
++++ b/chrome/browser/extensions/warning_badge_service.cc
+@@ -4,6 +4,11 @@
+ 
+ #include "chrome/browser/extensions/warning_badge_service.h"
+ 
++#include "build/build_config.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/kiwi_android_tabs.h"
++#endif
++
+ #include <stddef.h>
+ 
+ #include <memory>
+@@ -29,7 +34,7 @@ namespace {
+ // is redirected to chrome://extensions to inspect the errors.
+ class ErrorBadge : public GlobalError {
+  public:
+-  explicit ErrorBadge(WarningBadgeService* badge_service);
++  explicit ErrorBadge(WarningBadgeService* badge_service, Profile* profile);
+   ErrorBadge(const ErrorBadge&) = delete;
+   ErrorBadge& operator=(const ErrorBadge&) = delete;
+   ~ErrorBadge() override;
+@@ -49,10 +54,11 @@ class ErrorBadge : public GlobalError {
+ 
+  private:
+   raw_ptr<WarningBadgeService> badge_service_;
++  raw_ptr<Profile> profile_;
+ };
+ 
+-ErrorBadge::ErrorBadge(WarningBadgeService* badge_service)
+-    : badge_service_(badge_service) {
++ErrorBadge::ErrorBadge(WarningBadgeService* badge_service, Profile* profile)
++    : badge_service_(badge_service), profile_(profile) {
+ }
+ 
+ ErrorBadge::~ErrorBadge() {
+@@ -71,11 +77,19 @@ std::u16string ErrorBadge::MenuItemLabel() {
+ }
+ 
+ void ErrorBadge::ExecuteMenuItem(Browser* browser) {
++#if BUILDFLAG(IS_ANDROID)
++  auto* model = extensions::android_tabs::Current(profile_, false, nullptr);
++  if (!model || !model->CreateNewTabForDevTools(GURL("chrome://extensions/")))
++    return;
++  // Suppressing the badge may destroy this object.
++  badge_service_->SuppressCurrentWarnings();
++#else
+   // Suppress all current warnings in the extension service from triggering
+   // a badge on the wrench menu in the future of this session.
+   badge_service_->SuppressCurrentWarnings();
+ 
+   chrome::ExecuteCommand(browser, IDC_MANAGE_EXTENSIONS);
++#endif
+ }
+ 
+ bool ErrorBadge::HasBubbleView() {
+@@ -159,7 +173,7 @@ void WarningBadgeService::ShowBadge(bool show) {
+   if (error && !show)
+     service->RemoveGlobalError(error);
+   else if (!error && show)
+-    service->AddGlobalError(std::make_unique<ErrorBadge>(this));
++    service->AddGlobalError(std::make_unique<ErrorBadge>(this, profile_));
+ }
+ 
+ }  // namespace extensions
+diff --git a/chrome/browser/guest_view/mime_handler_view/chrome_mime_handler_view_guest_delegate.cc b/chrome/browser/guest_view/mime_handler_view/chrome_mime_handler_view_guest_delegate.cc
+index d8e45db..8972373 100644
+--- a/chrome/browser/guest_view/mime_handler_view/chrome_mime_handler_view_guest_delegate.cc
++++ b/chrome/browser/guest_view/mime_handler_view/chrome_mime_handler_view_guest_delegate.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/guest_view/mime_handler_view/chrome_mime_handler_view_guest_delegate.h"
+ 
++#include "build/build_config.h"
++
+ #include <utility>
+ 
+ #include "chrome/browser/renderer_context_menu/render_view_context_menu.h"
+@@ -23,6 +25,9 @@ ChromeMimeHandlerViewGuestDelegate::~ChromeMimeHandlerViewGuestDelegate() {
+ bool ChromeMimeHandlerViewGuestDelegate::HandleContextMenu(
+     content::RenderFrameHost& render_frame_host,
+     const content::ContextMenuParams& params) {
++#if BUILDFLAG(IS_ANDROID)
++  return false;  // Let the Android context menu handle this event.
++#else
+   content::WebContents* web_contents =
+       content::WebContents::FromRenderFrameHost(&render_frame_host);
+   ContextMenuDelegate* menu_delegate =
+@@ -34,6 +39,7 @@ bool ChromeMimeHandlerViewGuestDelegate::HandleContextMenu(
+       AddContextMenuParamsPropertiesFromPreferences(web_contents, params));
+   menu_delegate->ShowMenu(std::move(menu));
+   return true;
++#endif
+ }
+ 
+ void ChromeMimeHandlerViewGuestDelegate::RecordLoadMetric(
+diff --git a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
+index 15d0ee9..05d3cd1 100644
+--- a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
++++ b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
+@@ -596,12 +596,10 @@ void ChromeBrowserMainExtraPartsProfiles::
+   UsbChooserContextFactory::GetInstance();
+   UserEducationServiceFactory::GetInstance();
+ #endif
+-#if BUILDFLAG(ENABLE_EXTENSIONS)
++#if BUILDFLAG(ENABLE_EXTENSIONS) && !BUILDFLAG(IS_ANDROID)
+   web_app::WebAppMetricsFactory::GetInstance();
+   web_app::WebAppProviderFactory::GetInstance();
+-#if !BUILDFLAG(IS_ANDROID)
+   web_app::WebAppAdjustmentsFactory::GetInstance();
+-#endif
+ #endif
+   WebDataServiceFactory::GetInstance();
+   webrtc_event_logging::WebRtcEventLogManagerKeyedServiceFactory::GetInstance();
+diff --git a/chrome/browser/resources/extensions/toolbar.html b/chrome/browser/resources/extensions/toolbar.html
+index b4770a6..f10732b 100644
+--- a/chrome/browser/resources/extensions/toolbar.html
++++ b/chrome/browser/resources/extensions/toolbar.html
+@@ -1,28 +1,19 @@
+ <style include="cr-hidden-style">
+-  :host {
+-    --border-bottom-height: 1px;
+-    --button-row-height: calc(8 * var(--padding-top-bottom) +
+-        var(--cr-button-height));
+-    --drawer-transition: 0.3s cubic-bezier(.25, .1, .25, 1);
+-    --padding-top-bottom: 10px;
+-  }
+-
+   cr-tooltip-icon {
+     margin-inline-end: 20px;
+   }
+ 
+-  #devDrawer[expanded] #buttonStrip {
+-    top: 0;
+-  }
+-
+   #devDrawer {
+     background: #fff;
+     border-bottom: 1px solid var(--google-grey-300);
+-    height: 0;
+-    overflow-x: hidden;
+-    overflow-y: auto;
+-    position: relative;
+-    transition: height var(--drawer-transition);
++    display: flex;
++    flex-wrap: wrap;
++    gap: 12px;
++    padding: 12px 16px;
++  }
++
++  #devDrawer:not([expanded]) {
++    display: none;
+   }
+ 
+   @media (prefers-color-scheme: dark) {
+@@ -32,24 +23,10 @@
+     }
+   }
+ 
+-  #devDrawer[expanded] {
+-    height: calc(var(--button-row-height) + var(--border-bottom-height));
+-  }
+-
+-  #buttonStrip {
+-    margin-inline-end: auto;
+-    margin-inline-start: 24px;
+-    padding: var(--padding-top-bottom) 0;
+-    position: absolute;
+-    top: calc(var(--button-row-height) * -1);
+-    transition: top var(--drawer-transition);
+-    /* Prevent selection of the blank space between buttons. */
+-    user-select: none;
+-    width: 100%;
+-  }
+-
+-  #buttonStrip cr-button {
+-    margin-inline-end: 16px;
++  #devDrawer cr-button {
++    margin: 0;
++    max-width: 100%;
++    min-height: 40px;
+   }
+ 
+   .more-actions {
+@@ -93,28 +70,25 @@
+   </extensions-pack-dialog>
+ </template>
+ <div id="devDrawer" expanded$="[[expanded_]]">
+-  <div id="buttonStrip">
+-    <cr-button id="loadFromStore"
+-        on-click="openExtensionsWebStore_">
+-      + (from store)
+-    </cr-button>
+-    <cr-button hidden$="[[!canLoadUnpacked]]" id="loadUnpacked"
+-        on-click="onLoadUnpackedTap_">
+-      + (from .zip/.crx/.user.js)
+-    </cr-button>
+-    <br />&nbsp;<br />
+-    <cr-button id="packExtensions" on-click="onPackTap_">
+-      $i18n{toolbarPack}
+-    </cr-button>
+-    <cr-button id="updateNow" on-click="onUpdateNowTap_"
+-        title="$i18n{toolbarUpdateNowTooltip}">
+-      $i18n{toolbarUpdateNow}
+-    </cr-button>
++  <cr-button id="loadFromStore"
++      on-click="openExtensionsWebStore_">
++    + (from store)
++  </cr-button>
++  <cr-button hidden$="[[!canLoadUnpacked]]" id="loadUnpacked"
++      on-click="onLoadUnpackedTap_">
++    + (from .zip/.crx/.user.js)
++  </cr-button>
++  <cr-button id="packExtensions" on-click="onPackTap_">
++    $i18n{toolbarPack}
++  </cr-button>
++  <cr-button id="updateNow" on-click="onUpdateNowTap_"
++      title="$i18n{toolbarUpdateNowTooltip}">
++    $i18n{toolbarUpdateNow}
++  </cr-button>
+ <if expr="chromeos_ash">
+-    <cr-button id="kioskExtensions" on-click="onKioskTap_"
+-        hidden$="[[!kioskEnabled]]">
+-      $i18n{manageKioskApp}
+-    </cr-button>
++  <cr-button id="kioskExtensions" on-click="onKioskTap_"
++      hidden$="[[!kioskEnabled]]">
++    $i18n{manageKioskApp}
++  </cr-button>
+ </if>
+-  </div>
+ </div>
+diff --git a/chrome/browser/resources/extensions/toolbar.ts b/chrome/browser/resources/extensions/toolbar.ts
+index 7ee6858..2b8b341 100644
+--- a/chrome/browser/resources/extensions/toolbar.ts
++++ b/chrome/browser/resources/extensions/toolbar.ts
+@@ -14,7 +14,6 @@ import './pack_dialog.js';
+ import {getToastManager} from 'chrome://resources/cr_elements/cr_toast/cr_toast_manager.js';
+ import {CrToggleElement} from 'chrome://resources/cr_elements/cr_toggle/cr_toggle.m.js';
+ import {I18nMixin} from 'chrome://resources/js/i18n_mixin.js';
+-import {listenOnce} from 'chrome://resources/js/util.m.js';
+ import {PolymerElement} from 'chrome://resources/polymer/v3_0/polymer/polymer_bundled.min.js';
+ import {getTemplate} from './toolbar.html.js';
+ 
+@@ -134,28 +133,9 @@ export class ExtensionsToolbarElement extends ExtensionsToolbarElementBase {
+         'Options_ToggleDeveloperMode_' + (e.detail ? 'Enabled' : 'Disabled'));
+   }
+ 
+-  private onInDevModeChanged_(_current: boolean, previous: boolean) {
+-    const drawer = this.$.devDrawer;
+-    if (this.inDevMode) {
+-      if (drawer.hidden) {
+-        drawer.hidden = false;
+-        // Requesting the offsetTop will cause a reflow (to account for
+-        // hidden).
+-        drawer.offsetTop;
+-      }
+-    } else {
+-      if (previous === undefined) {
+-        drawer.hidden = true;
+-        return;
+-      }
+-
+-      listenOnce(drawer, 'transitionend', () => {
+-        if (!this.inDevMode) {
+-          drawer.hidden = true;
+-        }
+-      });
+-    }
+-    this.expanded_ = !this.expanded_;
++  private onInDevModeChanged_(current: boolean) {
++    // A wrapping strip has no fixed row count or transitionend event.
++    this.expanded_ = current;
+   }
+ 
+   private onLoadUnpackedTap_() {
+diff --git a/chrome/browser/sessions/chrome_tab_restore_service_client.cc b/chrome/browser/sessions/chrome_tab_restore_service_client.cc
+index f8d4881..b9dc348 100644
+--- a/chrome/browser/sessions/chrome_tab_restore_service_client.cc
++++ b/chrome/browser/sessions/chrome_tab_restore_service_client.cc
+@@ -94,7 +94,7 @@ std::string ChromeTabRestoreServiceClient::GetExtensionAppIDForTab(
+     sessions::LiveTab* tab) {
+   std::string app_id;
+ 
+-#if BUILDFLAG(ENABLE_EXTENSIONS)
++#if BUILDFLAG(ENABLE_EXTENSIONS) && !BUILDFLAG(IS_ANDROID)
+   app_id = apps::GetAppIdForWebContents(
+       static_cast<sessions::ContentLiveTab*>(tab)->web_contents());
+ #endif
+diff --git a/chrome/browser/ssl/ssl_error_controller_client.cc b/chrome/browser/ssl/ssl_error_controller_client.cc
+index 5101125..29663df 100644
+--- a/chrome/browser/ssl/ssl_error_controller_client.cc
++++ b/chrome/browser/ssl/ssl_error_controller_client.cc
+@@ -93,7 +93,7 @@ void SSLErrorControllerClient::GoBack() {
+ void SSLErrorControllerClient::Proceed() {
+   MaybeTriggerSecurityInterstitialProceededEvent(web_contents_, request_url_,
+                                                  "SSL_ERROR", cert_error_);
+-#if BUILDFLAG(ENABLE_EXTENSIONS)
++#if BUILDFLAG(ENABLE_EXTENSIONS) && !BUILDFLAG(IS_ANDROID)
+   // Hosted Apps should not be allowed to run if there is a problem with their
+   // certificate. So, when users click proceed on an interstitial, move the tab
+   // to a regular Chrome window and proceed as usual there.
+diff --git a/chrome/browser/ui/web_applications/web_app_metrics_factory.cc b/chrome/browser/ui/web_applications/web_app_metrics_factory.cc
+index 17fbcc4..80663f2 100644
+--- a/chrome/browser/ui/web_applications/web_app_metrics_factory.cc
++++ b/chrome/browser/ui/web_applications/web_app_metrics_factory.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/web_applications/web_app_metrics_factory.h"
+ 
++#include "build/build_config.h"
++
+ #include "chrome/browser/engagement/site_engagement_service_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/web_applications/web_app_metrics.h"
+@@ -37,8 +39,13 @@ WebAppMetricsFactory::~WebAppMetricsFactory() = default;
+ 
+ KeyedService* WebAppMetricsFactory::BuildServiceInstanceFor(
+     content::BrowserContext* context) const {
++#if BUILDFLAG(IS_ANDROID)
++  // Android uses WebAPKs, not the desktop AppService.
++  return nullptr;
++#else
+   Profile* profile = Profile::FromBrowserContext(context);
+   return new WebAppMetrics(profile);
++#endif
+ }
+ 
+ content::BrowserContext* WebAppMetricsFactory::GetBrowserContextToUse(
+diff --git a/chrome/browser/ui/web_applications/web_app_ui_manager_impl.cc b/chrome/browser/ui/web_applications/web_app_ui_manager_impl.cc
+index 7dd8e92..dd6be57 100644
+--- a/chrome/browser/ui/web_applications/web_app_ui_manager_impl.cc
++++ b/chrome/browser/ui/web_applications/web_app_ui_manager_impl.cc
+@@ -146,9 +146,11 @@ WebAppUiManagerImpl* WebAppUiManagerImpl::Get(
+ WebAppUiManagerImpl::WebAppUiManagerImpl(Profile* profile)
+     : dialog_manager_(std::make_unique<WebAppDialogManager>(profile)),
+       profile_(profile) {
++#if !BUILDFLAG(IS_ANDROID)
+   // Register the source for the chrome://web-app-internals page.
+   content::URLDataSource::Add(
+       profile_, std::make_unique<WebAppInternalsSource>(profile_));
++#endif
+ }
+ 
+ WebAppUiManagerImpl::~WebAppUiManagerImpl() = default;
+@@ -164,6 +166,7 @@ void WebAppUiManagerImpl::Start() {
+   DCHECK(!started_);
+   started_ = true;
+ 
++#if !BUILDFLAG(IS_ANDROID)
+   for (Browser* browser : *BrowserList::GetInstance()) {
+     if (!IsBrowserForInstalledApp(browser))
+       continue;
+@@ -176,10 +179,13 @@ void WebAppUiManagerImpl::Start() {
+                                 weak_ptr_factory_.GetWeakPtr()));
+ 
+   BrowserList::AddObserver(this);
++#endif
+ }
+ 
+ void WebAppUiManagerImpl::Shutdown() {
++#if !BUILDFLAG(IS_ANDROID)
+   BrowserList::RemoveObserver(this);
++#endif
+   started_ = false;
+ }
+ 
+@@ -219,6 +225,9 @@ void WebAppUiManagerImpl::NotifyOnAllAppWindowsClosed(
+ bool WebAppUiManagerImpl::UninstallAndReplaceIfExists(
+     const std::vector<AppId>& from_apps,
+     const AppId& to_app) {
++#if BUILDFLAG(IS_ANDROID)
++  return false;
++#else
+   bool has_migrated_ui = false;
+   bool uninstall_triggered = false;
+   for (const AppId& from_app : from_apps) {
+@@ -288,6 +297,7 @@ bool WebAppUiManagerImpl::UninstallAndReplaceIfExists(
+   }
+ 
+   return uninstall_triggered;
++#endif
+ }
+ 
+ void WebAppUiManagerImpl::OnExtensionSystemReady() {
+@@ -381,27 +391,36 @@ bool WebAppUiManagerImpl::IsAppInQuickLaunchBar(const AppId& app_id) const {
+ 
+ bool WebAppUiManagerImpl::IsInAppWindow(content::WebContents* web_contents,
+                                         const AppId* app_id) const {
++#if BUILDFLAG(IS_ANDROID)
++  return false;
++#else
+   Browser* browser = chrome::FindBrowserWithWebContents(web_contents);
+   if (app_id)
+     return AppBrowserController::IsForWebApp(browser, *app_id);
+   return AppBrowserController::IsWebApp(browser);
++#endif
+ }
+ 
+ void WebAppUiManagerImpl::NotifyOnAssociatedAppChanged(
+     content::WebContents* web_contents,
+     const absl::optional<AppId>& previous_app_id,
+     const absl::optional<AppId>& new_app_id) const {
++#if !BUILDFLAG(IS_ANDROID)
+   WebAppMetrics* web_app_metrics = WebAppMetrics::Get(profile_);
+   // Unavailable in guest sessions.
+   if (!web_app_metrics)
+     return;
+   web_app_metrics->NotifyOnAssociatedAppChanged(web_contents, previous_app_id,
+                                                 new_app_id);
++#endif
+ }
+ 
+ bool WebAppUiManagerImpl::CanReparentAppTabToWindow(
+     const AppId& app_id,
+     bool shortcut_created) const {
++#if BUILDFLAG(IS_ANDROID)
++  return false;
++#else
+ #if BUILDFLAG(IS_MAC)
+   // On macOS it is only possible to reparent the window when the shortcut (app
+   // shim) was created. See https://crbug.com/915571.
+@@ -409,14 +428,17 @@ bool WebAppUiManagerImpl::CanReparentAppTabToWindow(
+ #else
+   return true;
+ #endif
++#endif
+ }
+ 
+ void WebAppUiManagerImpl::ReparentAppTabToWindow(content::WebContents* contents,
+                                                  const AppId& app_id,
+                                                  bool shortcut_created) {
++#if !BUILDFLAG(IS_ANDROID)
+   DCHECK(CanReparentAppTabToWindow(app_id, shortcut_created));
+   // Reparent the tab into an app window immediately.
+   ReparentWebContentsIntoAppBrowser(contents, app_id);
++#endif
+ }
+ 
+ void WebAppUiManagerImpl::ShowWebAppIdentityUpdateDialog(
+@@ -429,9 +451,13 @@ void WebAppUiManagerImpl::ShowWebAppIdentityUpdateDialog(
+     const SkBitmap& new_icon,
+     content::WebContents* web_contents,
+     web_app::AppIdentityDialogCallback callback) {
++#if BUILDFLAG(IS_ANDROID)
++  std::move(callback).Run(AppIdentityUpdate::kSkipped);
++#else
+   chrome::ShowWebAppIdentityUpdateDialog(
+       app_id, title_change, icon_change, old_title, new_title, old_icon,
+       new_icon, web_contents, std::move(callback));
++#endif
+ }
+ 
+ void WebAppUiManagerImpl::OnBrowserAdded(Browser* browser) {
+diff --git a/chrome/browser/web_applications/BUILD.gn b/chrome/browser/web_applications/BUILD.gn
+index ae8aeca..381cffe 100644
+--- a/chrome/browser/web_applications/BUILD.gn
++++ b/chrome/browser/web_applications/BUILD.gn
+@@ -203,7 +203,7 @@ source_set("web_applications") {
+     ]
+   }
+ 
+-  if (is_fuchsia) {
++  if (is_fuchsia || is_android) {
+     sources += [ "os_integration/web_app_stubs.cc" ]
+   }
+ 
+diff --git a/chrome/browser/web_applications/preinstalled_web_app_manager.cc b/chrome/browser/web_applications/preinstalled_web_app_manager.cc
+index 31715de..e520778 100644
+--- a/chrome/browser/web_applications/preinstalled_web_app_manager.cc
++++ b/chrome/browser/web_applications/preinstalled_web_app_manager.cc
+@@ -741,9 +741,11 @@ void PreinstalledWebAppManager::OnExternalWebAppsSynchronized(
+       prefs::kWebAppsLastPreinstallSynchronizeVersion,
+       version_info::GetMajorVersionNumber());
+ 
++#if !BUILDFLAG(IS_ANDROID)
+   DCHECK(
+       apps::AppServiceProxyFactory::IsAppServiceAvailableForProfile(profile_));
+   auto* proxy = apps::AppServiceProxyFactory::GetForProfile(profile_);
++#endif
+ 
+   size_t uninstall_and_replace_count = 0;
+   size_t app_to_replace_still_installed_count = 0;
+@@ -774,6 +776,7 @@ void PreinstalledWebAppManager::OnExternalWebAppsSynchronized(
+       // migration feature is rolled back.
+       MarkAppAsMigratedToWebApp(profile_, replace_id, /*was_migrated=*/true);
+ 
++#if !BUILDFLAG(IS_ANDROID)
+       // Track whether the app to replace is still present. This is
+       // possibly due to getting reinstalled by the user or by Chrome app
+       // sync. See https://crbug.com/1266234 for context.
+@@ -798,6 +801,7 @@ void PreinstalledWebAppManager::OnExternalWebAppsSynchronized(
+             ++app_to_replace_still_installed_in_shelf_count;
+         }
+       }
++#endif
+     }
+   }
+   base::UmaHistogramCounts100(kHistogramUninstallAndReplaceCount,
+diff --git a/chrome/browser/web_applications/web_app_provider_factory.cc b/chrome/browser/web_applications/web_app_provider_factory.cc
+index b7db95a..9455091 100644
+--- a/chrome/browser/web_applications/web_app_provider_factory.cc
++++ b/chrome/browser/web_applications/web_app_provider_factory.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/web_applications/web_app_provider_factory.h"
+ 
++#include "build/build_config.h"
++
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/metrics/ukm_background_recorder_service.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -56,11 +58,16 @@ WebAppProviderFactory::~WebAppProviderFactory() = default;
+ 
+ KeyedService* WebAppProviderFactory::BuildServiceInstanceFor(
+     content::BrowserContext* context) const {
++#if BUILDFLAG(IS_ANDROID)
++  // Android uses WebAPKs, not the desktop AppService.
++  return nullptr;
++#else
+   Profile* profile = Profile::FromBrowserContext(context);
+   WebAppProvider* provider = new WebAppProvider(profile);
+   provider->Start();
+ 
+   return provider;
++#endif
+ }
+ 
+ bool WebAppProviderFactory::ServiceIsCreatedWithBrowserContext() const {
+diff --git a/chrome/browser/web_applications/web_app_utils.cc b/chrome/browser/web_applications/web_app_utils.cc
+index beae70f..06d2369 100644
+--- a/chrome/browser/web_applications/web_app_utils.cc
++++ b/chrome/browser/web_applications/web_app_utils.cc
+@@ -175,6 +175,10 @@ constexpr base::FilePath::CharType kTempDirectoryName[] =
+     FILE_PATH_LITERAL("Temp");
+ 
+ bool AreWebAppsEnabled(const Profile* profile) {
++#if BUILDFLAG(IS_ANDROID)
++  // No desktop WebAppProvider on Android. WebAPKs have a separate backend.
++  return false;
++#else
+   if (!profile || profile->IsSystemProfile())
+     return false;
+ 
+@@ -197,6 +201,7 @@ bool AreWebAppsEnabled(const Profile* profile) {
+ #endif  // BUILDFLAG(IS_CHROMEOS_ASH)
+ 
+   return true;
++#endif
+ }
+ 
+ bool AreWebAppsUserInstallable(Profile* profile) {
+diff --git a/extensions/browser/api/feedback_private/feedback_private_api.cc b/extensions/browser/api/feedback_private/feedback_private_api.cc
+index 88cfc5c..66d6976 100644
+--- a/extensions/browser/api/feedback_private/feedback_private_api.cc
++++ b/extensions/browser/api/feedback_private/feedback_private_api.cc
+@@ -94,6 +94,7 @@ bool IsGoogleInternalAccountEmail(content::BrowserContext* context) {
+           ->GetSignedInUserEmail(context));
+ }
+ 
++#if !BUILDFLAG(IS_ANDROID)
+ void SendFeedback(content::BrowserContext* browser_context,
+                   const FeedbackInfo& feedback_info,
+                   const bool load_system_info,
+@@ -170,6 +171,7 @@ void SendFeedback(content::BrowserContext* browser_context,
+       ->GetService()
+       ->SendFeedback(feedback_params, feedback_data, std::move(send_callback));
+ }
++#endif
+ 
+ std::string ToFeedbackStatus(bool success) {
+   return feedback_private::ToString(success ? feedback_private::STATUS_SUCCESS
+@@ -344,6 +346,9 @@ void FeedbackPrivateReadLogSourceFunction::OnCompleted(
+ #endif  // BUILDFLAG(IS_CHROMEOS_ASH)
+ 
+ ExtensionFunction::ResponseAction FeedbackPrivateSendFeedbackFunction::Run() {
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error("Feedback upload is unavailable on Android."));
++#else
+   std::unique_ptr<feedback_private::SendFeedback::Params> params(
+       feedback_private::SendFeedback::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
+@@ -362,6 +367,7 @@ ExtensionFunction::ResponseAction FeedbackPrivateSendFeedbackFunction::Run() {
+       base::BindOnce(&FeedbackPrivateSendFeedbackFunction::OnCompleted, this));
+ 
+   return RespondLater();
++#endif
+ }
+ 
+ void FeedbackPrivateSendFeedbackFunction::OnCompleted(
+diff --git a/extensions/browser/api/hid/hid_api.cc b/extensions/browser/api/hid/hid_api.cc
+index c675d4f..6350aba 100644
+--- a/extensions/browser/api/hid/hid_api.cc
++++ b/extensions/browser/api/hid/hid_api.cc
+@@ -127,7 +127,8 @@ ExtensionFunction::ResponseAction HidGetUserSelectedDevicesFunction::Run() {
+ 
+   prompt_ =
+       ExtensionsAPIClient::Get()->CreateDevicePermissionsPrompt(web_contents);
+-  CHECK(prompt_);
++  if (!prompt_)
++    return RespondNow(Error("Device selection is unavailable."));
+   prompt_->AskForHidDevices(
+       extension(), browser_context(), multiple, filters,
+       base::BindOnce(&HidGetUserSelectedDevicesFunction::OnDevicesChosen,
+diff --git a/extensions/browser/api/management/management_api.cc b/extensions/browser/api/management/management_api.cc
+index edb0f1c..0088417 100644
+--- a/extensions/browser/api/management/management_api.cc
++++ b/extensions/browser/api/management/management_api.cc
+@@ -382,6 +382,9 @@ void ManagementGetPermissionWarningsByManifestFunction::OnParse(
+ }
+ 
+ ExtensionFunction::ResponseAction ManagementLaunchAppFunction::Run() {
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error("Desktop Chrome Apps cannot launch on Android."));
++#else
+   std::unique_ptr<management::LaunchApp::Params> params(
+       management::LaunchApp::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params.get());
+@@ -402,6 +405,7 @@ ExtensionFunction::ResponseAction ManagementLaunchAppFunction::Run() {
+                                               ->GetDelegate();
+   delegate->LaunchAppFunctionDelegate(extension, browser_context());
+   return RespondNow(NoArguments());
++#endif
+ }
+ 
+ ManagementSetEnabledFunction::ManagementSetEnabledFunction() = default;
+@@ -858,6 +862,9 @@ void ManagementGenerateAppForLinkFunction::FinishCreateWebApp(
+ }
+ 
+ ExtensionFunction::ResponseAction ManagementGenerateAppForLinkFunction::Run() {
++#if BUILDFLAG(IS_ANDROID)
++  return RespondNow(Error("Use Add to Home screen from the Android browser menu."));
++#else
+   if (ExtensionsBrowserClient::Get()->IsRunningInForcedAppMode())
+     return RespondNow(Error(keys::kNotAllowedInKioskError));
+ 
+@@ -889,6 +896,7 @@ ExtensionFunction::ResponseAction ManagementGenerateAppForLinkFunction::Run() {
+ 
+   // Response is sent async in FinishCreateWebApp().
+   return RespondLater();
++#endif
+ }
+ 
+ ManagementCanInstallReplacementAndroidAppFunction::
