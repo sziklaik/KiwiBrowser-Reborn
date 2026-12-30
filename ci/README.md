@@ -39,3 +39,12 @@ push builds start it automatically on API 35. The test verifies the checksum,
 checks the ARM64 bridge, then tests a fresh launch and a forced restart.
 The startup artifact contains emulator screenshots, activity state, process
 exit reasons and logcat. Emulator results do not cover vendor-specific behavior.
+
+To reproduce an update, supply the previous build's run ID or include
+`[from=RUN_ID]` after the API level in a startup request. The older build
+is started first, then replaced with `adb install -r` without clearing storage.
+Its crash log is kept separately. The optional `[browser]` check starts a
+third time in airplane mode, skips onboarding and opens the extensions page.
+Only that offline pass uses Chromium's in-process test renderer because the
+x86 emulator's ARM translation can fail in a separate renderer process.
+Neither normal launch uses test flags. Test switches are never packaged.

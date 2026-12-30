@@ -61,44 +61,21 @@ adb shell wm dismiss-keyguard
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-if [[ ${UKM_PROBE:-false} == true ]]; then
-  # Offline, one-build experiment only. Does canonical whitespace get #35
-  # through component startup? Keep all original policy tokens and checks.
-  adb shell cmd connectivity airplane-mode enable
-  adb shell svc wifi disable
-  adb shell svc data disable
-  echo "f98d0e1581f6905199f734b5be282d81913b6b2d6aa33437360164b5129ae220  $APK" | sha256sum -c
-  scratch=$(mktemp -d)
-  bt=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-  bt=$(dirname "$bt")
-  python3 - "$APK" "$scratch/temp.apk" <<'PY'
-import sys, zipfile
-policy = b"script-src 'self' blob: filesystem: 'wasm-eval'; object-src 'self' blob: filesystem:;"
-count = 0
-with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:
-    for info in src.infolist():
-        if info.filename.startswith("META-INF/"):
-            continue
-        data = src.read(info)
-        if info.filename == "lib/arm64-v8a/crazy.libchrome.so":
-            count += data.count(policy + b" \x00")
-            data = data.replace(policy + b" \x00", policy + b"\x00\x00")
-        info.extra = b""
-        dst.writestr(info, data)
-assert count == 1
-PY
-  "$bt/zipalign" -f -p 4 "$scratch/temp.apk" "$scratch/aligned.apk"
-  keytool -genkeypair -alias avd -keystore "$scratch/avd.p12" -storepass android \
-      -keyalg RSA -validity 1 -dname "CN=Offline disposable AVD test"
-  "$bt/apksigner" sign --ks "$scratch/avd.p12" --ks-pass pass:android \
-      --out "$scratch/probe.apk" "$scratch/aligned.apk"
-  APK="$scratch/probe.apk"
-  EXTRA_TEST_FLAGS='--enable-features=Ukm --disable-features=AndroidSurfaceControl --metrics-recording-only --disable-background-networking --disable-default-apps --proxy-server=127.0.0.1:9 --host-resolver-rules="MAP * ~NOTFOUND"'
-  printf '%s\n' "_ $EXTRA_TEST_FLAGS" \
-      > "$out/chrome-command-line"
-  adb push "$out/chrome-command-line" /data/local/tmp/chrome-command-line
+if [[ -n ${PREVIOUS_APK:-} ]]; then
+  # Exercise the real upgrade path, including any partially written profile
+  # from a previous failed launch. Retain the old crash log separately.
+  adb install --no-streaming "$PREVIOUS_APK"
+  adb logcat -b all -c
+  timeout 45 adb shell am start -W -a android.intent.action.MAIN \
+      -c android.intent.category.LAUNCHER -p "$package" || true
+  sleep 16
+  adb shell am force-stop "$package"
+  adb logcat -b crash -d -v threadtime > "$out/previous-crash.txt"
+  adb install --no-streaming -r "$APK"
+else
+  adb install --no-streaming "$APK"
 fi
-adb install --no-streaming "$APK"
+adb shell dumpsys package "$package" | grep -E 'versionCode=|versionName='
 adb logcat -b all -c
 adb logcat -v threadtime > "$out/launch.txt" &
 log_pid=$!
@@ -189,13 +166,16 @@ if ! interactive second; then
   interactive restarted
 fi
 
-if [[ ${UKM_PROBE:-false} != true ]]; then exit 0; fi
-# Separate browser-only check on a disposable offline AVD. Never automate
-# the first-run consent buttons or create a real account.
+if [[ ${BROWSER_CHECK:-false} != true ]]; then exit 0; fi
+# Separate offline WebUI check, after both unmodified launches. The x86
+# emulator's ARM bridge cannot run the isolated ARM renderer reliably.
+# Use Chromium's in-process test mode only for local pages on this AVD.
 adb shell am force-stop "$package"
+adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
-printf '%s\n' "_ ${EXTRA_TEST_FLAGS:-} --disable-fre --single-process" > "$out/browser-flags.txt"
+[[ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+printf '%s\n' '_ --disable-fre --single-process --disable-background-networking --proxy-server=127.0.0.1:9 --host-resolver-rules="MAP * ~NOTFOUND"' > "$out/browser-flags.txt"
 adb push "$out/browser-flags.txt" /data/local/tmp/chrome-command-line
 launch || true
 sleep 20
@@ -216,6 +196,10 @@ if ! interactive browser; then
     exit 1
   fi
   cp "$out/retry.xml" "$out/browser.xml"
+fi
+if grep -q 'id/sad_tab_title' "$out/browser.xml"; then
+  echo "Renderer failed to load a tab."
+  exit 1
 fi
 # Find the search box on both the new-tab page and the normal toolbar.
 coords=$(python3 - "$out/browser.xml" "$package" <<'PY'
@@ -240,3 +224,8 @@ sleep 12
 snapshot extensions
 check_app
 interactive extensions
+if grep -q 'id/sad_tab_title' "$out/extensions.xml"; then
+  echo "Renderer failed to load extensions."
+  exit 1
+fi
+grep -Ei '([/:]extensions|Developer mode|from store|Search extensions)' "$out/extensions.xml" > /dev/null

@@ -1,3 +1,47 @@
+diff --git a/base/android/android_hardware_buffer_compat.cc b/base/android/android_hardware_buffer_compat.cc
+index 9a708ee..cf8d693 100644
+--- a/base/android/android_hardware_buffer_compat.cc
++++ b/base/android/android_hardware_buffer_compat.cc
+@@ -20,8 +20,11 @@ AndroidHardwareBufferCompat::AndroidHardwareBufferCompat() {
+   // devices, this is unlikely to happen in the foreseeable future, so just
+   // unconditionally use dynamic loading.
+ 
+-  // cf. base/android/linker/modern_linker_jni.cc
+-  void* main_dl_handle = dlopen(nullptr, RTLD_NOW);
++  // The ARM64 native bridge may not expose libandroid's exports through the
++  // main executable. Keep the owning library loaded for the singleton's life.
++  void* main_dl_handle = dlopen("libandroid.so", RTLD_NOW);
++  if (!main_dl_handle)
++    main_dl_handle = dlopen(nullptr, RTLD_NOW);
+ 
+   *reinterpret_cast<void**>(&allocate_) =
+       dlsym(main_dl_handle, "AHardwareBuffer_allocate");
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+index 4e39626..afce270 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/ChromeActivity.java
+@@ -102,7 +102,6 @@ import org.chromium.chrome.browser.dependency_injection.ChromeActivityCommonsMod
+ import org.chromium.chrome.browser.dependency_injection.ChromeActivityComponent;
+ import org.chromium.chrome.browser.dependency_injection.ModuleFactoryOverrides;
+ import org.chromium.chrome.browser.device.DeviceClassManager;
+-import org.chromium.chrome.browser.PersonalizeResults;
+ import org.chromium.chrome.browser.FixDevToolsWindow;
+ import org.chromium.chrome.browser.dom_distiller.DomDistillerUIUtils;
+ import org.chromium.chrome.browser.download.DownloadManagerService;
+@@ -880,9 +879,10 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
+             }
+ 
+             @Override
+-            public void onUrlUpdated(Tab tab){
+-              PersonalizeResults.Execute(tab);
+-              mRootUiCoordinator.getStatusBarColorController().updateStatusBarColor();
++            public void onUrlUpdated(Tab tab) {
++                // A URL change does not grant WebUI bindings. Legacy Kiwi
++                // page scripts cannot use WebContents.evaluateJavaScript here.
++                mRootUiCoordinator.getStatusBarColorController().updateStatusBarColor();
+             }
+ 
+             @Override
 diff --git a/chrome/browser/browser_process_impl.cc b/chrome/browser/browser_process_impl.cc
 index 7b1e2a9..62117b2 100644
 --- a/chrome/browser/browser_process_impl.cc
@@ -281,6 +325,52 @@ index cfeabd9..8b2296e 100644
    std::unique_ptr<ProfileKey> key_;
  
    std::unique_ptr<policy::SchemaRegistryService> schema_registry_service_;
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+index f74e45e..6e5afa7 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -554,31 +554,18 @@ public class ToolbarPhone extends ToolbarLayout implements OnClickListener, TabC
+         Tab currentTab = getToolbarDataProvider().getTab();
+         if (currentTab == null) return;
+ 
+-        String SCRIPT = "var _kbOverscroll;"
+-+"(function (d) {"
+-+   " if (typeof _kbOverscroll == 'undefined' || _kbOverscroll == false) {"
+-+        "d.getElementsByTagName('html')[0].style.transition = '0.5s ease-in-out';"
+-+        "d.getElementsByTagName('html')[0].style.transform = 'translate(0px, 98vw)';"
+-+        "d.getElementsByTagName('html')[0].style.overflowY = 'initial';"
+-+        "d.getElementsByTagName('body')[0].style.display='block';"
+-+        "d.getElementsByTagName('body')[0].style.position='fixed';"
+-+        "d.getElementsByTagName('body')[0].style.overflowY='scroll';"
+-+        "d.getElementsByTagName('body')[0].style.height='98vw';"
+-+        "window.scrollTo({top: 0,left: 0,behavior: 'smooth' });"
+-+        "_kbOverscroll = true;"
+-+    "} else {"
+-+        "d.getElementsByTagName('html')[0].style.transition = '0.5s ease-in-out';"
+-+        "d.getElementsByTagName('html')[0].style.transform = '';"
+-+        "d.getElementsByTagName('html')[0].style.overflowY = 'initial';"
+-+        "d.getElementsByTagName('body')[0].style.display='';"
+-+        "d.getElementsByTagName('body')[0].style.position='initial';"
+-+        "d.getElementsByTagName('body')[0].style.overflowY='auto';"
+-+        "d.getElementsByTagName('body')[0].style.height='';"
+-+        "_kbOverscroll = false;}}(document));";
+-        currentTab.getWebContents().evaluateJavaScript(SCRIPT, null);
++        // A regular page cannot execute WebUI scripts. Keep the one-handed
++        // toggle local to this tab instead of injecting styles into its DOM.
++        View tabView = currentTab.getView();
++        if (tabView == null) return;
++        if (!currentTab.isNativePage()) {
++            float target = tabView.getTranslationY() > 0f ? 0f : tabView.getHeight() * 0.42f;
++            tabView.animate().translationY(target).setDuration(500).start();
++            return;
++        }
+         // matching chrome-native://newtab and chrome://newtab and kiwi://newtab
+         if (currentTab.isNativePage() && currentTab.getUrl().getSpec().contains("/newtab")) {
+-            View nativeView = currentTab.getView();
++            View nativeView = tabView;
+             DisplayAndroid display =
+                     DisplayAndroid.getNonMultiDisplay(ContextUtils.getApplicationContext());
+             int screenHeight = display.getDisplayHeight();
 diff --git a/extensions/common/manifest_handlers/csp_info.cc b/extensions/common/manifest_handlers/csp_info.cc
 index 93f7750..bace1b6 100644
 --- a/extensions/common/manifest_handlers/csp_info.cc

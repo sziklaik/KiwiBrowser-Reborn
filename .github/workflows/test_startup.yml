@@ -11,6 +11,14 @@ on:
         type: choice
         options: ['35', '34', '30']
         default: '35'
+      previous_run:
+        description: Optional older ARM64 run to install and launch before updating
+        type: string
+        required: false
+      browser:
+        description: Also exercise the tab UI and extensions page offline
+        type: boolean
+        default: false
   push:
     branches: [kiwi]
   workflow_run:
@@ -40,24 +48,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REQUEST: ${{ inputs.build_run || github.event.workflow_run.id || github.event.head_commit.message }}
           API_LEVEL: ${{ inputs.api || '35' }}
+          PREVIOUS: ${{ inputs.previous_run || '' }}
+          BROWSER_CHECK: ${{ inputs.browser || (github.event_name == 'push' && contains(github.event.head_commit.message, '[browser]')) }}
         run: |
           set -euo pipefail
+          if [[ "$REQUEST" =~ ^\[startup\].*\[from=([0-9]+)\] ]]; then
+            PREVIOUS=${BASH_REMATCH[1]}
+          fi
           if [[ "$REQUEST" =~ ^\[startup\]\ ([0-9]+)\ (30|34|35)($|[[:space:]]) ]]; then
             REQUEST=${BASH_REMATCH[1]}
             API_LEVEL=${BASH_REMATCH[2]}
           fi
           [[ "$REQUEST" =~ ^[0-9]+$ && "$API_LEVEL" =~ ^(30|34|35)$ ]]
           echo "API_LEVEL=$API_LEVEL" >> "$GITHUB_ENV"
-          info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REQUEST")
-          number=$(jq -er 'select(.path == ".github/workflows/build_apk.yml" and .head_branch == "kiwi" and .conclusion == "success") | .run_number' <<< "$info")
-          name="KiwiBrowser-Reborn-arm64-$number"
-          gh run download "$REQUEST" -n "$name" -D "$RUNNER_TEMP/package"
-          cd "$RUNNER_TEMP/package"
-          sha256sum --check "$name.apk.sha256"
-          echo "APK=$PWD/$name.apk" >> "$GITHUB_ENV"
-      - name: Run a clean installation and two launches
-        env:
-          UKM_PROBE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[ukm-probe]') }}
+          echo "BROWSER_CHECK=$BROWSER_CHECK" >> "$GITHUB_ENV"
+          fetch_apk() {
+            local id=$1 key=$2 info number name
+            [[ "$id" =~ ^[0-9]+$ ]]
+            info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")
+            number=$(jq -er 'select(.path == ".github/workflows/build_apk.yml" and .head_branch == "kiwi" and .conclusion == "success") | .run_number' <<< "$info")
+            name="KiwiBrowser-Reborn-arm64-$number"
+            gh run download "$id" -n "$name" -D "$RUNNER_TEMP/$key"
+            (cd "$RUNNER_TEMP/$key" && sha256sum --check "$name.apk.sha256")
+            echo "$key=$RUNNER_TEMP/$key/$name.apk" >> "$GITHUB_ENV"
+          }
+          fetch_apk "$REQUEST" APK
+          if [[ -n "$PREVIOUS" ]]; then
+            fetch_apk "$PREVIOUS" PREVIOUS_APK
+          fi
+      - name: Install and verify startup and cold restart
         run: bash ci/test-startup.sh
       - name: Keep the emulator log and screenshots
         if: always()
