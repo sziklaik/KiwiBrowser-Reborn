@@ -75,7 +75,12 @@ snapshot() {
 }
 diagnose_stall() {
   local pid
-  pid=$(adb shell pidof "$package" | tr -d '\r') || return 1
+  # Chromium's crash handler can appear under the same name in pidof.
+  # Select the actual process attached to the foreground Activity.
+  pid=$(awk -v app="$package" '/app=ProcessRecord/ {
+    split($2, fields, /[:\/]/)
+    if (fields[2] == app) {print fields[1]; exit}
+  }' "$out/retry-activities.txt")
   [[ "$pid" =~ ^[0-9]+$ ]] || return 1
   echo "No interactive browser UI. Recording main process stacks for PID $pid."
   timeout 8 adb shell ps -T -p "$pid" -o PID,TID,NAME,STAT,WCHAN,TIME > "$out/threads.txt" || true
