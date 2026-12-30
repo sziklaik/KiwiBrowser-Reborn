@@ -13,12 +13,21 @@ on:
         default: '35'
   push:
     branches: [kiwi]
+  workflow_run:
+    workflows: ['Kiwi Reborn ARM64']
+    types: [completed]
+    branches: [kiwi]
 permissions:
   contents: read
   actions: read
 jobs:
   startup:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[startup] ')
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[startup] ')) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_commit.message, '[apk] '))
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -29,8 +38,8 @@ jobs:
       - name: Fetch and verify the signed test package
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUEST: ${{ inputs.build_run || github.event.head_commit.message }}
-          API_LEVEL: ${{ inputs.api }}
+          REQUEST: ${{ inputs.build_run || github.event.workflow_run.id || github.event.head_commit.message }}
+          API_LEVEL: ${{ inputs.api || '35' }}
         run: |
           set -euo pipefail
           if [[ "$REQUEST" =~ ^\[startup\]\ ([0-9]+)\ (30|34|35)($|[[:space:]]) ]]; then

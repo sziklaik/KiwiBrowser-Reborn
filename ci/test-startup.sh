@@ -17,9 +17,15 @@ emulator -avd kiwi -port 5554 -no-audio -no-window -no-snapshot -no-boot-anim \
 emu=$!
 cleanup() {
   set +e
+  if [[ -n ${log_pid:-} ]]; then
+    kill "$log_pid" 2>/dev/null
+    wait "$log_pid" 2>/dev/null
+  fi
+  timeout 8 adb shell dumpsys activity exit-info "$package" > "$out/exit-info.txt"
   timeout 6 adb logcat -b crash -d -v threadtime > "$out/crash.txt"
   timeout 8 adb logcat -d -v threadtime > "$out/logcat.txt"
-  grep -Ei 'AndroidRuntime|kiwibrowser|FATAL|Fatal signal|chromium|UnsatisfiedLink|[[:space:]]DEBUG[[:space:]]*:' "$out/logcat.txt" | tail -n 180 | cut -c1-480
+  head -n 24 "$out/exit-info.txt"
+  grep -Ei 'AndroidRuntime|kiwibrowser|FATAL|Fatal signal|chromium|UnsatisfiedLink|[[:space:]]DEBUG[[:space:]]*:' "$out/launch.txt" | tail -n 180 | cut -c1-480
   tail -n 95 "$out/crash.txt" | cut -c1-480
   tail -n 10 "$out/emulator.log"
   timeout 6 adb emu kill >/dev/null
@@ -41,18 +47,21 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb install --no-streaming "$APK"
 adb logcat -b all -c
+adb logcat -v threadtime > "$out/launch.txt" &
+log_pid=$!
 snapshot() {
-  adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity|mFocusedApp' | head -4 || true
+  adb shell dumpsys activity activities > "$out/$1-activities.txt"
+  grep -E 'ResumedActivity|mFocusedApp' "$out/$1-activities.txt" | head -4 || true
   adb exec-out screencap -p > "$out/$1.png" || true
   timeout 12 adb shell uiautomator dump /sdcard/kiwi-ui.xml >/dev/null && adb pull /sdcard/kiwi-ui.xml "$out/$1.xml" >/dev/null || true
 }
 launch() {
-  adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package"
+  timeout 50 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package"
 }
 check_app() {
   adb shell pidof "$package" || { echo "Browser process exited"; return 1; }
   adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' || true
-  adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$package" >/dev/null
+  adb shell dumpsys activity activities | grep -F 'ResumedActivity' | grep -F "$package" >/dev/null
 }
 launch || true
 sleep 5

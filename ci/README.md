@@ -28,3 +28,14 @@ to save up to 4 GB of compiler cache. If the time budget expires, rerun the
 job to reuse cached objects. This is a compiler cache, not a full snapshot.
 Dependency, GN, compilation, signing and disk errors require a fix rather
 than repeated runs. Check the first failing step and its log.
+
+## Reproduce an Android startup failure
+
+The [startup test](https://github.com/sziklaik/KiwiBrowser-Reborn/actions/workflows/test_startup.yml)
+uses the signed APK from a successful ARM64 run on `kiwi`. Enter the numeric
+Actions run ID from the build URL and select API 30, 34 or 35. A push starting
+with `[startup] <run ID> <API>` selects the same test. Successful `[apk]`
+push builds start it automatically on API 35. The test verifies the checksum,
+checks the ARM64 bridge, then tests a fresh launch and a forced restart.
+The startup artifact contains emulator screenshots, activity state, process
+exit reasons and logcat. Emulator results do not cover vendor-specific behavior.
