@@ -129,6 +129,29 @@ index e6350b3..2de9bc9 100644
    first_run::RegisterProfilePrefs(registry);
    gcm::RegisterProfilePrefs(registry);
    HatsService::RegisterProfilePrefs(registry);
+diff --git a/chrome/browser/segmentation_platform/ukm_database_client.cc b/chrome/browser/segmentation_platform/ukm_database_client.cc
+index 9709a41..c1c6b83 100644
+--- a/chrome/browser/segmentation_platform/ukm_database_client.cc
++++ b/chrome/browser/segmentation_platform/ukm_database_client.cc
+@@ -46,8 +46,16 @@ void UkmDatabaseClient::PreProfileInit() {
+   if (ukm_recorder_for_testing_) {
+     ukm_observer_ = std::make_unique<UkmObserver>(ukm_recorder_for_testing_);
+   } else {
+-    ukm_observer_ = std::make_unique<UkmObserver>(
+-        g_browser_process->GetMetricsServicesManager()->GetUkmService());
++    // Kiwi disables UKM by default. Without a recorder, UkmObserver would
++    // dereference null during construction, before the first profile opens.
++    auto* recorder =
++        g_browser_process->GetMetricsServicesManager()->GetUkmService();
++    if (!recorder) {
++      if (ukm_data_manager_->IsUkmEngineEnabled())
++        ukm_data_manager_ = std::make_unique<DummyUkmDataManager>();
++      return;
++    }
++    ukm_observer_ = std::make_unique<UkmObserver>(recorder);
+   }
+ 
+   // Path service is setup at early startup.
 diff --git a/chrome/browser/startup_data.cc b/chrome/browser/startup_data.cc
 index 7c78319..0703806 100644
 --- a/chrome/browser/startup_data.cc
