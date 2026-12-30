@@ -22,12 +22,11 @@ namespace extensions {
 // A request from a closing tab or a suppressed modal is never approval.
 // Always finish asynchronously, even when the dialog manager refuses to
 // show a dialog: management.uninstall is still constructing its delegate.
-inline void ConfirmAndroidExtensionAction(
-    content::WebContents* tab,
-    const std::u16string& message,
-    base::OnceCallback<void(bool)> done) {
-  auto reply = base::BindPostTask(base::ThreadTaskRunnerHandle::Get(),
-                                  std::move(done));
+inline void ConfirmAndroidExtensionAction(content::WebContents* tab,
+                                          const std::u16string& message,
+                                          base::OnceCallback<void(bool)> done) {
+  auto reply =
+      base::BindPostTask(base::ThreadTaskRunnerHandle::Get(), std::move(done));
   if (!tab || tab->IsBeingDestroyed() || !tab->GetPrimaryMainFrame() ||
       !tab->GetTopLevelNativeWindow() ||
       tab->GetVisibility() != content::Visibility::VISIBLE) {

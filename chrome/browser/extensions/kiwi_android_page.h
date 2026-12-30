@@ -41,8 +41,8 @@ inline int ActivePageIndex(ExtensionFunction* function, TabModel* model) {
 }
 
 inline content::WebContents* CurrentPage(ExtensionFunction* function) {
-  auto* model = Current(Profile::FromBrowserContext(function->browser_context()),
-                        function->include_incognito_information(),
+  auto* profile = Profile::FromBrowserContext(function->browser_context());
+  auto* model = Current(profile, function->include_incognito_information(),
                         function->GetSenderWebContents());
   return At(model, ActivePageIndex(function, model));
 }
