@@ -61,16 +61,42 @@ adb shell wm dismiss-keyguard
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
-adb install --no-streaming "$APK"
 if [[ ${UKM_PROBE:-false} == true ]]; then
-  # Offline diagnostic on the disposable AVD only. Test if startup depends on
-  # the presence of a UKM recorder. Normal APK tests never write any flags.
+  # Offline, one-build experiment only. Does canonical whitespace get #35
+  # through component startup? Keep all original policy tokens and checks.
   adb shell svc wifi disable
   adb shell svc data disable
+  echo "f98d0e1581f6905199f734b5be282d81913b6b2d6aa33437360164b5129ae220  $APK" | sha256sum -c
+  scratch=$(mktemp -d)
+  bt=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+  bt=$(dirname "$bt")
+  python3 - "$APK" "$scratch/temp.apk" <<'PY'
+import sys, zipfile
+policy = b"script-src 'self' blob: filesystem: 'wasm-eval'; object-src 'self' blob: filesystem:;"
+count = 0
+with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:
+    for info in src.infolist():
+        if info.filename.startswith("META-INF/"):
+            continue
+        data = src.read(info)
+        if info.filename == "lib/arm64-v8a/crazy.libchrome.so":
+            count += data.count(policy + b" \x00")
+            data = data.replace(policy + b" \x00", policy + b"\x00\x00")
+        info.extra = b""
+        dst.writestr(info, data)
+assert count == 1
+PY
+  "$bt/zipalign" -f -p 4 "$scratch/temp.apk" "$scratch/aligned.apk"
+  keytool -genkeypair -alias avd -keystore "$scratch/avd.p12" -storepass android \
+      -keyalg RSA -validity 1 -dname "CN=Offline disposable AVD test"
+  "$bt/apksigner" sign --ks "$scratch/avd.p12" --ks-pass pass:android \
+      --out "$scratch/probe.apk" "$scratch/aligned.apk"
+  APK="$scratch/probe.apk"
   printf '%s\n' '_ --enable-features=Ukm --metrics-recording-only --disable-background-networking --disable-default-apps' \
       > "$out/chrome-command-line"
   adb push "$out/chrome-command-line" /data/local/tmp/chrome-command-line
 fi
+adb install --no-streaming "$APK"
 adb logcat -b all -c
 adb logcat -v threadtime > "$out/launch.txt" &
 log_pid=$!
