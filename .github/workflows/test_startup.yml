@@ -1,0 +1,58 @@
+name: Kiwi Android startup
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Run ID of a successful Kiwi Reborn ARM64 build
+        required: true
+        type: string
+      api:
+        description: Android API level
+        type: choice
+        options: ['35', '34', '30']
+        default: '35'
+  push:
+    branches: [kiwi]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  startup:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[startup] ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Check out startup test
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the signed test package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST: ${{ inputs.build_run || github.event.head_commit.message }}
+          API_LEVEL: ${{ inputs.api }}
+        run: |
+          set -euo pipefail
+          if [[ "$REQUEST" =~ ^\[startup\]\ ([0-9]+)\ (30|34|35)($|[[:space:]]) ]]; then
+            REQUEST=${BASH_REMATCH[1]}
+            API_LEVEL=${BASH_REMATCH[2]}
+          fi
+          [[ "$REQUEST" =~ ^[0-9]+$ && "$API_LEVEL" =~ ^(30|34|35)$ ]]
+          echo "API_LEVEL=$API_LEVEL" >> "$GITHUB_ENV"
+          info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REQUEST")
+          number=$(jq -er 'select(.path == ".github/workflows/build_apk.yml" and .head_branch == "kiwi" and .conclusion == "success") | .run_number' <<< "$info")
+          name="KiwiBrowser-Reborn-arm64-$number"
+          gh run download "$REQUEST" -n "$name" -D "$RUNNER_TEMP/package"
+          cd "$RUNNER_TEMP/package"
+          sha256sum --check "$name.apk.sha256"
+          echo "APK=$PWD/$name.apk" >> "$GITHUB_ENV"
+      - name: Run a clean installation and two launches
+        run: bash ci/test-startup.sh
+      - name: Keep the emulator log and screenshots
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: startup-${{ github.run_id }}
+          path: startup-results/
+          retention-days: 7
+          if-no-files-found: warn
