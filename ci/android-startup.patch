@@ -1,0 +1,238 @@
+diff --git a/chrome/browser/browser_process_impl.cc b/chrome/browser/browser_process_impl.cc
+index 7b1e2a9..62117b2 100644
+--- a/chrome/browser/browser_process_impl.cc
++++ b/chrome/browser/browser_process_impl.cc
+@@ -297,9 +297,21 @@ void BrowserProcessImpl::Init() {
+ 
+   EnsureExtensionsClientInitialized();
+ 
++#if BUILDFLAG(IS_ANDROID)
++  // The early client has the factory dependencies, but neither profile
++  // observer can run until the browser process exists.
++  auto early_client = startup_data_->TakeExtensionsBrowserClient();
++  if (early_client) {
++    DCHECK_EQ(early_client.get(), extensions::ExtensionsBrowserClient::Get());
++    early_client->StartObservingProfiles();
++    extensions_browser_client_ = std::move(early_client);
++  } else {
++    extensions_browser_client_ =
++        std::make_unique<extensions::ChromeExtensionsBrowserClient>();
++  }
++#else
+   extensions_browser_client_ =
+       std::make_unique<extensions::ChromeExtensionsBrowserClient>();
+-#if !BUILDFLAG(IS_ANDROID)
+   extensions_browser_client_->AddAPIProvider(
+       std::make_unique<chrome_apps::ChromeAppsBrowserAPIProvider>());
+ #endif
+diff --git a/chrome/browser/extensions/chrome_extensions_browser_client.cc b/chrome/browser/extensions/chrome_extensions_browser_client.cc
+index 53f8669..6fa034f 100644
+--- a/chrome/browser/extensions/chrome_extensions_browser_client.cc
++++ b/chrome/browser/extensions/chrome_extensions_browser_client.cc
+@@ -122,11 +122,12 @@ class UpdaterKeepAlive : public ScopedExtensionUpdaterKeepAlive {
+ 
+ }  // namespace
+ 
+-ChromeExtensionsBrowserClient::ChromeExtensionsBrowserClient() {
++ChromeExtensionsBrowserClient::ChromeExtensionsBrowserClient(InitMode mode) {
+   AddAPIProvider(std::make_unique<CoreExtensionsBrowserAPIProvider>());
+   AddAPIProvider(std::make_unique<ChromeExtensionsBrowserAPIProvider>());
+ 
+-  process_manager_delegate_ = std::make_unique<ChromeProcessManagerDelegate>();
++  if (mode == InitMode::kFull)
++    StartObservingProfiles();
+   api_client_ = std::make_unique<ChromeExtensionsAPIClient>();
+   SetCurrentChannel(chrome::GetChannel());
+   resource_manager_ =
+@@ -135,6 +136,14 @@ ChromeExtensionsBrowserClient::ChromeExtensionsBrowserClient() {
+ 
+ ChromeExtensionsBrowserClient::~ChromeExtensionsBrowserClient() {}
+ 
++void ChromeExtensionsBrowserClient::StartObservingProfiles() {
++  DCHECK(g_browser_process);
++  DCHECK(!user_script_listener_);
++  DCHECK(!process_manager_delegate_);
++  user_script_listener_ = std::make_unique<UserScriptListener>();
++  process_manager_delegate_ = std::make_unique<ChromeProcessManagerDelegate>();
++}
++
+ bool ChromeExtensionsBrowserClient::IsShuttingDown() {
+   return g_browser_process->IsShuttingDown();
+ }
+@@ -563,12 +572,12 @@ ChromeExtensionsBrowserClient::GetSystemNetworkContext() {
+ }
+ 
+ UserScriptListener* ChromeExtensionsBrowserClient::GetUserScriptListener() {
+-  return &user_script_listener_;
++  return user_script_listener_.get();
+ }
+ 
+ void ChromeExtensionsBrowserClient::SignalContentScriptsLoaded(
+     content::BrowserContext* context) {
+-  user_script_listener_.OnScriptsLoaded(context);
++  user_script_listener_->OnScriptsLoaded(context);
+ }
+ 
+ std::string ChromeExtensionsBrowserClient::GetUserAgent() const {
+diff --git a/chrome/browser/extensions/chrome_extensions_browser_client.h b/chrome/browser/extensions/chrome_extensions_browser_client.h
+index 88df9d8..be6a3b2 100644
+--- a/chrome/browser/extensions/chrome_extensions_browser_client.h
++++ b/chrome/browser/extensions/chrome_extensions_browser_client.h
+@@ -44,7 +44,11 @@ class ScopedExtensionUpdaterKeepAlive;
+ // browser process (see chrome/common/extensions/chrome_extensions_client.h).
+ class ChromeExtensionsBrowserClient : public ExtensionsBrowserClient {
+  public:
+-  ChromeExtensionsBrowserClient();
++  enum class InitMode { kFull, kBeforeBrowserProcess };
++  explicit ChromeExtensionsBrowserClient(InitMode mode = InitMode::kFull);
++
++  // Called once, when both the profile manager and notifications are available.
++  void StartObservingProfiles();
+ 
+   ChromeExtensionsBrowserClient(const ChromeExtensionsBrowserClient&) = delete;
+   ChromeExtensionsBrowserClient& operator=(
+@@ -212,7 +216,7 @@ class ChromeExtensionsBrowserClient : public ExtensionsBrowserClient {
+ 
+   std::unique_ptr<KioskDelegate> kiosk_delegate_;
+ 
+-  UserScriptListener user_script_listener_;
++  std::unique_ptr<UserScriptListener> user_script_listener_;
+ };
+ 
+ }  // namespace extensions
+diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
+index e6350b3..2de9bc9 100644
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -1361,6 +1361,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+   extensions::api::CryptotokenRegisterProfilePrefs(registry);
+   extensions::ActivityLog::RegisterProfilePrefs(registry);
+   extensions::AudioAPI::RegisterUserPrefs(registry);
++  extensions::CommandService::RegisterProfilePrefs(registry);
+   extensions::ExtensionPrefs::RegisterProfilePrefs(registry);
+   extensions::ExtensionsUI::RegisterProfilePrefs(registry);
+ #if BUILDFLAG(IS_CHROMEOS_ASH)
+@@ -1368,6 +1369,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+ #endif  // BUILDFLAG(IS_CHROMEOS_ASH)
+   extensions::PermissionsManager::RegisterProfilePrefs(registry);
+   extensions::RuntimeAPI::RegisterPrefs(registry);
++  extensions::TabsCaptureVisibleTabFunction::RegisterProfilePrefs(registry);
+   // TODO(devlin): This would be more inline with the other calls here if it
+   // were nested in either a class or separate namespace with a simple
+   // Register[Profile]Prefs() name.
+@@ -1431,8 +1433,6 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+   DevToolsWindow::RegisterProfilePrefs(registry);
+   DriveService::RegisterProfilePrefs(registry);
+   enterprise_connectors::RegisterProfilePrefs(registry);
+-  extensions::CommandService::RegisterProfilePrefs(registry);
+-  extensions::TabsCaptureVisibleTabFunction::RegisterProfilePrefs(registry);
+   first_run::RegisterProfilePrefs(registry);
+   gcm::RegisterProfilePrefs(registry);
+   HatsService::RegisterProfilePrefs(registry);
+diff --git a/chrome/browser/startup_data.cc b/chrome/browser/startup_data.cc
+index 7c78319..0703806 100644
+--- a/chrome/browser/startup_data.cc
++++ b/chrome/browser/startup_data.cc
+@@ -46,6 +46,11 @@
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+ #include "services/preferences/public/mojom/tracked_preference_validation_delegate.mojom.h"
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++#include "chrome/browser/extensions/chrome_extensions_browser_client.h"
++#include "chrome/common/initialize_extensions_client.h"
++#endif
++
+ namespace {
+ 
+ base::FilePath GetProfilePath() {
+@@ -62,7 +67,15 @@ StartupData::StartupData()
+     : chrome_feature_list_creator_(
+           std::make_unique<ChromeFeatureListCreator>()) {}
+ 
+-StartupData::~StartupData() = default;
++StartupData::~StartupData() {
++#if BUILDFLAG(IS_ANDROID) && BUILDFLAG(ENABLE_EXTENSIONS)
++  // A minimal browser may shut down without ever starting BrowserProcessImpl.
++  if (extensions_browser_client_ && extensions::ExtensionsBrowserClient::Get() ==
++                                        extensions_browser_client_.get()) {
++    extensions::ExtensionsBrowserClient::Set(nullptr);
++  }
++#endif
++}
+ 
+ void StartupData::RecordCoreSystemProfile() {
+   metrics::SystemProfileProto system_profile;
+@@ -116,6 +129,13 @@ std::unique_ptr<ProfileKey> StartupData::TakeProfileKey() {
+   return std::move(key_);
+ }
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++std::unique_ptr<extensions::ChromeExtensionsBrowserClient>
++StartupData::TakeExtensionsBrowserClient() {
++  return std::move(extensions_browser_client_);
++}
++#endif
++
+ std::unique_ptr<policy::SchemaRegistryService>
+ StartupData::TakeSchemaRegistryService() {
+   return std::move(schema_registry_service_);
+@@ -148,6 +168,18 @@ StartupData::TakeProtoDatabaseProvider() {
+ 
+ void StartupData::PreProfilePrefServiceInit() {
+   pref_registry_ = base::MakeRefCounted<user_prefs::PrefRegistrySyncable>();
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  // Android registers profile prefs before BrowserProcessImpl::Init. The
++  // ActivityLog factory and its peers already need GetExtensionSystemFactory()
++  // here. Register them now so their prefs are present in the first profile.
++  if (!extensions::ExtensionsBrowserClient::Get()) {
++    EnsureExtensionsClientInitialized();
++    using Client = extensions::ChromeExtensionsBrowserClient;
++    extensions_browser_client_ =
++        std::make_unique<Client>(Client::InitMode::kBeforeBrowserProcess);
++    extensions::ExtensionsBrowserClient::Set(extensions_browser_client_.get());
++  }
++#endif
+   ChromeBrowserMainExtraPartsProfiles::
+       EnsureBrowserContextKeyedServiceFactoriesBuilt();
+ }
+diff --git a/chrome/browser/startup_data.h b/chrome/browser/startup_data.h
+index cfeabd9..8b2296e 100644
+--- a/chrome/browser/startup_data.h
++++ b/chrome/browser/startup_data.h
+@@ -10,6 +10,11 @@
+ #include "base/memory/scoped_refptr.h"
+ #include "build/build_config.h"
+ #include "components/leveldb_proto/public/proto_database_provider.h"
++#include "extensions/buildflags/buildflags.h"
++
++namespace extensions {
++class ChromeExtensionsBrowserClient;
++}
+ 
+ namespace user_prefs {
+ class PrefRegistrySyncable;
+@@ -61,6 +66,12 @@ class StartupData {
+   // Passes ownership of the |key_| to the caller.
+   std::unique_ptr<ProfileKey> TakeProfileKey();
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  // Transfer the same client that registered the profile's extension prefs.
++  std::unique_ptr<extensions::ChromeExtensionsBrowserClient>
++  TakeExtensionsBrowserClient();
++#endif
++
+   // Passes ownership of the |schema_registry_service_| to the caller.
+   std::unique_ptr<policy::SchemaRegistryService> TakeSchemaRegistryService();
+ 
+@@ -91,6 +102,11 @@ class StartupData {
+   void PreProfilePrefServiceInit();
+   void CreateServicesInternal();
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  std::unique_ptr<extensions::ChromeExtensionsBrowserClient>
++      extensions_browser_client_;
++#endif
++
+   std::unique_ptr<ProfileKey> key_;
+ 
+   std::unique_ptr<policy::SchemaRegistryService> schema_registry_service_;

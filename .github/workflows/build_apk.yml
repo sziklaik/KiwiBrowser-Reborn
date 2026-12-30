@@ -190,6 +190,32 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Save native addresses and Java mappings for crash reports
+        if: needs.check.outputs.target == 'apk'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/reborn/src/out/Reborn"
+          symbols="$RUNNER_TEMP/crash-symbols"
+          mkdir -p "$symbols"
+          for lib in lib.unstripped/libchrome.so lib.unstripped/libmonochrome.so; do
+            [[ -f "$lib" ]] || continue
+            readelf -n "$lib" | grep 'Build ID:' > "$symbols/build-id.txt"
+            readelf -Ws "$lib" | awk '$4 == "FUNC" && $7 != "UND" && $2 != 0 {print $2, $3, $8}' \
+              | LC_ALL=C sort -k1,1 | gzip -1 > "$symbols/functions.txt.gz"
+            break
+          done
+          if [[ -f apks/ChromePublic.apk.mapping ]]; then
+            gzip -1c apks/ChromePublic.apk.mapping > "$symbols/ChromePublic.apk.mapping.gz"
+          fi
+      - name: Keep the crash symbols separate from the APK
+        if: needs.check.outputs.target == 'apk'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: crash-symbols-arm64-${{ github.run_number }}
+          path: ${{ runner.temp }}/crash-symbols/
+          retention-days: 7
+          if-no-files-found: warn
+          compression-level: 0
       - name: Save compiled objects even after a timeout or compilation error
         if: "!cancelled() && (steps.priority.outcome == 'failure' || steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') && steps.objects.outputs.cache-primary-key != ''"
         continue-on-error: true
