@@ -74,45 +74,12 @@ if [[ ${UKM_PROBE:-false} == true ]]; then
   python3 - "$APK" "$scratch/temp.apk" <<'PY'
 import sys, zipfile
 policy = b"script-src 'self' blob: filesystem: 'wasm-eval'; object-src 'self' blob: filesystem:;"
-def no_preload(data):
-    import struct
-    buf = bytearray(data)
-    pos, count = 8, 0
-    while pos < len(buf):
-        t, hl, sz = struct.unpack_from('<HHI', buf, pos)
-        assert sz >= 8
-        if t == 1:
-            n, _, fl, st = struct.unpack_from('<IIII', buf, pos+8)
-            assert not fl & 256
-            names = []
-            for idx in range(n):
-                p=pos+st+struct.unpack_from('<I', buf, pos+hl+idx*4)[0]
-                ln=struct.unpack_from('<H', buf, p)[0]
-                names.append(buf[p+2:p+2+ln*2].decode('utf-16le',errors='replace'))
-        if t == 258:
-            _, tag, ast, asz, an=struct.unpack_from('<IIHHH', buf, pos+16)
-            if names[tag] == 'service':
-                for i in range(an):
-                    offset = pos+16+ast+i*asz
-                    _, ni, _, _, _, typ, val=struct.unpack_from('<IIIHBBI', buf, offset)
-                    if names[ni] == 'useAppZygote':
-                        assert typ == 18 and val == 0xffffffff
-                        struct.pack_into('<I', buf, offset+16, 0)
-                        count += 1
-        pos += sz
-    assert count == 1
-    return bytes(buf)
-
 count = 0
 with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:
     for info in src.infolist():
         if info.filename.startswith("META-INF/"):
             continue
         data = src.read(info)
-        # Compare cold-start vs. preloaded isolated renderers on a native
-        # bridge. Keep isolatedProcess, permissions and sandbox unchanged.
-        if info.filename == 'AndroidManifest.xml':
-            data = no_preload(data)
         if info.filename == "lib/arm64-v8a/crazy.libchrome.so":
             count += data.count(policy + b" \x00")
             data = data.replace(policy + b" \x00", policy + b"\x00\x00")
@@ -228,7 +195,7 @@ if [[ ${UKM_PROBE:-false} != true ]]; then exit 0; fi
 adb shell am force-stop "$package"
 adb shell svc wifi disable
 adb shell svc data disable
-printf '%s\n' "_ ${EXTRA_TEST_FLAGS:-} --disable-fre" > "$out/browser-flags.txt"
+printf '%s\n' "_ ${EXTRA_TEST_FLAGS:-} --disable-fre --single-process" > "$out/browser-flags.txt"
 adb push "$out/browser-flags.txt" /data/local/tmp/chrome-command-line
 launch || true
 sleep 20
