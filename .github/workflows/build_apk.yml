@@ -57,6 +57,7 @@ jobs:
   check:
     outputs:
       target: ${{ steps.request.outputs.target }}
+      startup: ${{ steps.request.outputs.startup }}
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
@@ -67,7 +68,9 @@ jobs:
         id: request
         env:
           REQUEST: ${{ inputs.target || (startsWith(github.event.head_commit.message, '[apk] ') && 'apk') || (startsWith(github.event.head_commit.message, '[prepare] ') && 'prepare') || 'check' }}
-        run: echo "target=$REQUEST" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "target=$REQUEST" >> "$GITHUB_OUTPUT"
+          echo "startup=${{ hashFiles('ci/android-startup.patch') }}" >> "$GITHUB_OUTPUT"
       - name: Verify the Kiwi source and build configuration
         run: |
           bash -n ci/kiwi.sh
@@ -80,7 +83,9 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 355
     concurrency:
-      group: ${{ needs.check.outputs.target == 'apk' && 'reborn-arm64-apk' || 'reborn-arm64' }}
+      # Different startup fixes can be tested independently. Serialize
+      # retries of the same patch and never interrupt a signing job.
+      group: ${{ needs.check.outputs.target == 'apk' && format('reborn-arm64-apk-{0}', needs.check.outputs.startup) || 'reborn-arm64' }}
       cancel-in-progress: ${{ needs.check.outputs.target != 'apk' }}
     env:
       CCACHE_MAXSIZE: 4G
