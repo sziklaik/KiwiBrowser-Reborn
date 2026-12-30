@@ -83,6 +83,13 @@ diagnose_stall() {
   }' "$out/retry-activities.txt")
   [[ "$pid" =~ ^[0-9]+$ ]] || return 1
   echo "No interactive browser UI. Recording main process stacks for PID $pid."
+  # debuggerd requires a root shell. Only restart adbd on this disposable,
+  # userdebug AVD after the normal launch test has already failed.
+  if [[ "$(adb shell getprop ro.debuggable | tr -d '\r')" == 1 ]]; then
+    adb root
+    timeout 20 adb wait-for-device
+  fi
+  adb shell id
   timeout 8 adb shell ps -T -p "$pid" -o PID,TID,NAME,STAT,WCHAN,TIME > "$out/threads.txt" || true
   timeout 25 adb shell debuggerd -b "$pid" > "$out/native.txt" 2>&1 || true
   timeout 25 adb shell debuggerd "$pid" > "$out/stacks.txt" 2>&1 || true
