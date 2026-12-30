@@ -162,6 +162,11 @@ compile() {
             obj/chrome/browser/extensions/extensions/tab_groups_api.o \
             obj/chrome/browser/extensions/extensions/developer_private_api.o \
             obj/chrome/browser/extensions/extensions/extension_install_prompt.o \
+            obj/chrome/browser/extensions/extensions/extension_disabled_ui.o \
+            obj/chrome/browser/extensions/extensions/extension_uninstall_dialog.o \
+            obj/chrome/browser/extensions/extensions/external_install_error.o \
+            obj/chrome/browser/browser/chrome_extension_options_guest_delegate.o \
+            obj/chrome/browser/ui/ui/tab_contents_synced_tab_delegate.o \
             obj/chrome/browser/extensions/extensions/chrome_extensions_api_client.o \
             obj/chrome/browser/extensions/extensions/chrome_management_api_delegate.o \
             obj/chrome/browser/extensions/extensions/webstore_private_api.o \
