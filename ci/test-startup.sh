@@ -93,7 +93,54 @@ PY
   "$bt/apksigner" sign --ks "$scratch/avd.p12" --ks-pass pass:android \
       --out "$scratch/probe.apk" "$scratch/aligned.apk"
   APK="$scratch/probe.apk"
-  EXTRA_TEST_FLAGS='--enable-features=Ukm --metrics-recording-only --disable-background-networking --disable-default-apps --proxy-server=127.0.0.1:9 --host-resolver-rules="MAP * ~NOTFOUND"'
+  # Resolve AHardwareBuffer through both handles on the ARM64 bridge in a tiny
+  # separate NativeActivity. Do not copy any of this code into the browser.
+  (
+    cd "$scratch"
+    ndk=$(find "$ANDROID_HOME/ndk" -name aarch64-linux-android26-clang | sort -V | tail -1)
+    platform=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
+    test -n "$ndk" && test -n "$platform" || exit 1
+    mkdir -p resdir/lib/arm64-v8a
+    cat > abi.c <<'C'
+#include <android/native_activity.h>
+#include <android/log.h>
+#include <dlfcn.h>
+#include <stdio.h>
+void ANativeActivity_onCreate(ANativeActivity* a, void* state, size_t size) {
+  void* main_lib = dlopen(NULL, RTLD_NOW);
+  void* android_lib = dlopen("libandroid.so", RTLD_NOW);
+  const char* names[] = {"allocate","acquire","describe","lock","recvHandleFromUnixSocket","release","sendHandleToUnixSocket","unlock"};
+  for (int i=0; i<8; ++i) {
+    char name[96];
+    snprintf(name, sizeof(name), "AHardwareBuffer_%s", names[i]);
+    __android_log_print(ANDROID_LOG_INFO,"KiwiBufferTest","%s main=%i android=%i",name,
+        !!dlsym(main_lib,name), !!(android_lib && dlsym(android_lib,name)));
+  }
+  ANativeActivity_finish(a);
+}
+C
+    "$ndk" -shared -fPIC abi.c -o resdir/lib/arm64-v8a/libprobe.so -landroid -llog -ldl
+    cat > AndroidManifest.xml <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.kiwi.buffer">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="31"/>
+  <application android:hasCode="false">
+    <activity android:name="android.app.NativeActivity" android:exported="true">
+      <meta-data android:name="android.app.lib_name" android:value="probe"/>
+    </activity>
+  </application>
+</manifest>
+XML
+    "$bt/aapt" package -f -I "$platform" -M AndroidManifest.xml -F check.apk resdir/
+    "$bt/zipalign" -f -p 4 check.apk checked.apk
+    "$bt/apksigner" sign --ks avd.p12 --ks-pass pass:android --out abi.apk checked.apk
+    adb install --no-streaming abi.apk
+    adb shell am start -W -n test.kiwi.buffer/android.app.NativeActivity
+    sleep 2
+    adb logcat -d -s KiwiBufferTest:I | tee "$out/buffer-support.txt"
+    adb shell am force-stop test.kiwi.buffer
+  ) || echo "No native buffer comparison available"
+
+  EXTRA_TEST_FLAGS='--enable-features=Ukm --disable-features=AndroidSurfaceControl --js-flags=--jitless --metrics-recording-only --disable-background-networking --disable-default-apps --proxy-server=127.0.0.1:9 --host-resolver-rules="MAP * ~NOTFOUND"'
   printf '%s\n' "_ $EXTRA_TEST_FLAGS" \
       > "$out/chrome-command-line"
   adb push "$out/chrome-command-line" /data/local/tmp/chrome-command-line
