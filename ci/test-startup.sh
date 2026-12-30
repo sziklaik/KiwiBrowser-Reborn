@@ -61,6 +61,43 @@ adb shell wm dismiss-keyguard
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+if [[ ${UKM_PROBE:-false} == true ]]; then
+  # Offline, one-build experiment only. Does canonical whitespace get #35
+  # through component startup? Keep all original policy tokens and checks.
+  adb shell cmd connectivity airplane-mode enable
+  adb shell svc wifi disable
+  adb shell svc data disable
+  echo "f98d0e1581f6905199f734b5be282d81913b6b2d6aa33437360164b5129ae220  $APK" | sha256sum -c
+  scratch=$(mktemp -d)
+  bt=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+  bt=$(dirname "$bt")
+  python3 - "$APK" "$scratch/temp.apk" <<'PY'
+import sys, zipfile
+policy = b"script-src 'self' blob: filesystem: 'wasm-eval'; object-src 'self' blob: filesystem:;"
+count = 0
+with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w") as dst:
+    for info in src.infolist():
+        if info.filename.startswith("META-INF/"):
+            continue
+        data = src.read(info)
+        if info.filename == "lib/arm64-v8a/crazy.libchrome.so":
+            count += data.count(policy + b" \x00")
+            data = data.replace(policy + b" \x00", policy + b"\x00\x00")
+        info.extra = b""
+        dst.writestr(info, data)
+assert count == 1
+PY
+  "$bt/zipalign" -f -p 4 "$scratch/temp.apk" "$scratch/aligned.apk"
+  keytool -genkeypair -alias avd -keystore "$scratch/avd.p12" -storepass android \
+      -keyalg RSA -validity 1 -dname "CN=Offline disposable AVD test"
+  "$bt/apksigner" sign --ks "$scratch/avd.p12" --ks-pass pass:android \
+      --out "$scratch/probe.apk" "$scratch/aligned.apk"
+  APK="$scratch/probe.apk"
+  EXTRA_TEST_FLAGS='--enable-features=Ukm --metrics-recording-only --disable-background-networking --disable-default-apps --proxy-server=127.0.0.1:9 --host-resolver-rules="MAP * ~NOTFOUND"'
+  printf '%s\n' "_ $EXTRA_TEST_FLAGS" \
+      > "$out/chrome-command-line"
+  adb push "$out/chrome-command-line" /data/local/tmp/chrome-command-line
+fi
 adb install --no-streaming "$APK"
 adb logcat -b all -c
 adb logcat -v threadtime > "$out/launch.txt" &
@@ -151,3 +188,49 @@ if ! interactive second; then
   check_app
   interactive restarted
 fi
+
+if [[ ${UKM_PROBE:-false} != true ]]; then exit 0; fi
+# Separate browser-only check on a disposable offline AVD. Never automate
+# the first-run consent buttons or create a real account.
+adb shell am force-stop "$package"
+adb shell svc wifi disable
+adb shell svc data disable
+printf '%s\n' "_ ${EXTRA_TEST_FLAGS:-} --disable-fre" > "$out/browser-flags.txt"
+adb push "$out/browser-flags.txt" /data/local/tmp/chrome-command-line
+launch || true
+sleep 20
+snapshot browser
+check_app
+if ! interactive browser; then
+  sleep 25
+  snapshot retry
+  check_app
+  if ! interactive retry; then
+    diagnose_stall
+    exit 1
+  fi
+  cp "$out/retry.xml" "$out/browser.xml"
+fi
+# Find the search box on both the new-tab page and the normal toolbar.
+coords=$(python3 - "$out/browser.xml" "$package" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+nodes = [n for n in ET.parse(sys.argv[1]).iter("node") if n.get("package")==sys.argv[2]]
+for rid in ("search_box_text","search_box","url_bar","location_bar"):
+    for n in nodes:
+        if n.get("resource-id","").endswith("/"+rid):
+            x1,y1,x2,y2 = map(int,re.findall(r"\d+", n.get("bounds","")))
+            if x1<x2 and y1<y2:
+                print((x1+x2)//2, (y1+y2)//2)
+                sys.exit(0)
+sys.exit(1)
+PY
+)
+read -r x y <<< "$coords"
+adb shell input tap "$x" "$y"
+sleep 2
+adb shell input text 'chrome://extensions/'
+adb shell input keyevent KEYCODE_ENTER
+sleep 12
+snapshot extensions
+check_app
+interactive extensions
