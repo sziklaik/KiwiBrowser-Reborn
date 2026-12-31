@@ -116,17 +116,27 @@ def check_focus(tree):
     initial = bounds(tree, "location_bar")
     field = bounds(tree, "url_bar")
     x, y = (field[0] + field[2]) // 2, (field[1] + field[3]) // 2
-    strip = (initial[2] + 8, y - 25, initial[2] + 38, y + 25)
-    before = surface_fraction(adb("exec-out", "screencap"), strip, True)
+    # Probe the start of the added width and the gap between the two icons.
+    # A slow transition can reach the first strip well before the second.
+    gap = bounds(tree, "menu_button")[0]
+    strips = (
+        (initial[2] + 8, y - 25, initial[2] + 38, y + 25),
+        (gap + 4, y - 25, gap + 34, y + 25),
+    )
+    before = adb("exec-out", "screencap")
     # The startup harness normally disables Android animations. Magnify a
     # regression in the URL width transition (225 ms would become 2.25 s).
     original = shell("settings", "get", "global", "animator_duration_scale")
     try:
         shell("settings", "put", "global", "animator_duration_scale", "10")
         time.sleep(1)
+        if float(shell("settings", "get", "global", "animator_duration_scale")) != 10:
+            raise AssertionError("Could not verify animator scale")
         shell("input", "tap", x, y)
+        tapped = time.monotonic()
         time.sleep(0.35)
         early = adb("exec-out", "screencap")
+        print(f"Early screen received {time.monotonic() - tapped:.3f}s after tap")
         focused = snapshot("focused", 3)
         final = adb("exec-out", "screencap")
         url_bar = find(focused, "url_bar")
@@ -134,20 +144,23 @@ def check_focus(tree):
             raise AssertionError("URL field did not gain focus")
         if bounds(focused, "location_bar")[2] <= initial[2]:
             raise AssertionError("Field did not expand past the tab switcher")
-        # Sample the formerly black gap to the right of the unfocused bar,
-        # avoiding the caret and transient text. It should already be filled.
-        a = surface_fraction(early, strip, True)
-        b = surface_fraction(final, strip, True)
-        print(
-            f"URL edge black fraction: before={before:.2f} early={a:.2f} final={b:.2f}",
-            flush=True,
-        )
-        if before - b < 0.5 or abs(a - b) > 0.1:
-            raise AssertionError("Unexpected intermediate URL width")
+        for strip in strips:
+            start = surface_fraction(before, strip, True)
+            a = surface_fraction(early, strip, True)
+            b = surface_fraction(final, strip, True)
+            print(
+                f"URL x={strip[0]}: before={start:.2f} early={a:.2f} final={b:.2f}",
+                flush=True,
+            )
+            if start - b < 0.5 or abs(a - b) > 0.1:
+                raise AssertionError("Unexpected intermediate URL width")
     finally:
         shell("settings", "put", "global", "animator_duration_scale", original)
     tree = back("blur")
-    if find(tree, "menu_button") is None:
+    if (
+        find(tree, "menu_button") is None
+        or bounds(tree, "location_bar")[2] != initial[2]
+    ):
         tree = back("keyboard-hidden")
     bounds(tree, "tab_switcher_button")
     if bounds(tree, "location_bar")[2] != initial[2]:
@@ -178,7 +191,9 @@ def main():
     tap(controls, "Tab switcher long click menu", "long-press-enabled")
     settings = scroll_to(back("settings-again"), "Theme", "appearance-again")
     themes = tap(settings, "Theme", "themes")
-    light = tap(themes, "light" if find(themes, "light") is not None else "Light", "light", 5)
+    light = tap(
+        themes, "light" if find(themes, "light") is not None else "Light", "light", 5
+    )
     check_surface(light, "recycler_view", False, 0.55)
     dark = tap(light, "dark" if find(light, "dark") is not None else "Dark", "dark", 5)
     check_surface(dark, "recycler_view", True, 0.55)
