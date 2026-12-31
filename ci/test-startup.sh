@@ -32,6 +32,7 @@ emulator -avd kiwi -port 5554 -no-audio -no-window -no-snapshot -no-boot-anim \
 emu=$!
 cleanup() {
   set +e
+  if [[ -n ${server_pid:-} ]]; then kill "$server_pid" 2>/dev/null; fi
   if [[ -n ${log_pid:-} ]]; then
     kill "$log_pid" 2>/dev/null
     wait "$log_pid" 2>/dev/null
@@ -252,6 +253,28 @@ test_settings() {
     echo "Menu cycle $page $round passed"
   done
 }
+if [[ ${CHECK_SITE_MENU:-false} == true ]]; then
+  # The ADS row is not present on Chromium internal pages. Serve one page
+  # over loopback while airplane mode and external network blocking stay on.
+  fixture="$RUNNER_TEMP/kiwi-menu-site"
+  mkdir -p "$fixture"
+  printf '%s\n' '<!doctype html><meta name="viewport" content="width=device-width"><title>Kiwi test page</title><h1>Local menu test</h1>' > "$fixture/index.html"
+  python3 -m http.server 18791 --bind 127.0.0.1 --directory "$fixture" > "$out/fixture.log" 2>&1 &
+  server_pid=$!
+  adb reverse tcp:18791 tcp:18791
+  tap_browser_control browser search_box_text search_box url_bar location_bar
+  sleep 2
+  adb shell input text 'http://127.0.0.1:18791/'
+  adb shell input keyevent KEYCODE_ENTER
+  sleep 10
+  snapshot site
+  check_app
+  grep -q 'GET / HTTP/.* 200' "$out/fixture.log"
+  grep -q '127.0.0.1' "$out/site.xml"
+  test_settings site
+  adb reverse --remove tcp:18791
+  exit 0
+fi
 if [[ ${CHECK_SETTINGS:-false} == true ]]; then test_settings browser; fi
 if [[ ${BROWSER_VIA_MENU:-false} == true ]]; then
   tap_browser_control browser menu_button

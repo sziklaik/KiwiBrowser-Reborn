@@ -78,6 +78,7 @@ jobs:
           fi
       - name: Install and verify startup and cold restart
         env:
+          CHECK_SITE_MENU: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[site]') }}
           CHECK_SETTINGS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[settings]') }}
           BROWSER_VIA_MENU: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[menu]') }}
         run: bash ci/test-startup.sh
