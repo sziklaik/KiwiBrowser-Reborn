@@ -176,6 +176,9 @@ adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
 [[ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+# Let the emulator finish restarting its network and font providers before
+# Chromium starts using them. Android kills dependent apps on provider exit.
+sleep 16
 printf '%s\n' '_ --disable-fre --single-process --disable-background-networking --proxy-server=127.0.0.1:9 --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"' > "$out/browser-flags.txt"
 if [[ ${CHECK_TWO_FINGER_NAV:-false} == true ]]; then
   # The failure requires reusing the input stream across a document change.
@@ -209,7 +212,7 @@ if grep -q 'id/sad_tab_title' "$out/browser.xml"; then
 fi
 tap_browser_control() {
   local coords x y
-  coords=$(python3 - "$out/$1.xml" "$package" "${@:2}" <<'PY'
+  coords=$(python3 - "$out/$1.xml" "${CONTROL_PACKAGE:-$package}" "${@:2}" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 nodes = [n for n in ET.parse(sys.argv[1]).iter("node") if n.get("package")==sys.argv[2]]
 for rid in sys.argv[3:]:
@@ -276,6 +279,17 @@ test_settings() {
       fi
       sleep 6
       snapshot "$result"
+      # On Android 13+ the system can ask again on entering Settings if the
+      # first notification prompt was dismissed with Back. Decline it on
+      # this disposable emulator and verify the actual Settings view.
+      if grep -q 'send you notifications' "$out/$result.xml" &&
+          grep -q 'permissioncontroller:id/permission_deny_button' "$out/$result.xml"; then
+        cp "$out/$result.png" "$out/${result}_prompt.png"
+        CONTROL_PACKAGE=com.google.android.permissioncontroller \
+          tap_browser_control "$result" permission_deny_button
+        sleep 3
+        snapshot "$result"
+      fi
       check_app
       grep -F 'ResumedActivity' "$out/$result-activities.txt" | grep -q 'SettingsActivity'
       interactive "$result"
