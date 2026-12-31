@@ -112,6 +112,32 @@ def check_surface(tree, area, dark, minimum):
         raise AssertionError(f"Unexpected {area} background")
 
 
+def early_focus_frame(x, y):
+    # Keep USB/ADB transfer time out of the measurement. Read the device's
+    # monotonic clock around input and the complete uncompressed capture.
+    path = "/data/local/tmp/kiwi-focus.raw"
+    try:
+        timings = shell(
+            "set -e; cat /proc/uptime; "
+            f"input tap {x} {y}; cat /proc/uptime; sleep 0.15; "
+            f"screencap > {path}; cat /proc/uptime"
+        )
+        start, tapped, captured = (
+            float(line.split()[0]) for line in timings.splitlines()
+        )
+        print(
+            f"Device input {tapped - start:.2f}s, capture after tap "
+            f"{captured - tapped:.2f}s, upper bound {captured - start:.2f}s",
+            flush=True,
+        )
+        # A late frame could let the old 225 ms (2.25 s at 10x) animation pass.
+        if not start <= tapped < captured or captured - start >= 0.75:
+            raise AssertionError("Could not sample within the URL animation window")
+        return adb("exec-out", "cat", path)
+    finally:
+        shell("rm", "-f", path)
+
+
 def check_focus(tree):
     initial = bounds(tree, "location_bar")
     field = bounds(tree, "url_bar")
@@ -132,11 +158,7 @@ def check_focus(tree):
         time.sleep(1)
         if float(shell("settings", "get", "global", "animator_duration_scale")) != 10:
             raise AssertionError("Could not verify animator scale")
-        shell("input", "tap", x, y)
-        tapped = time.monotonic()
-        time.sleep(0.35)
-        early = adb("exec-out", "screencap")
-        print(f"Early screen received {time.monotonic() - tapped:.3f}s after tap")
+        early = early_focus_frame(x, y)
         focused = snapshot("focused", 3)
         final = adb("exec-out", "screencap")
         url_bar = find(focused, "url_bar")
