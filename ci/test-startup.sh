@@ -81,12 +81,25 @@ adb logcat -b all -c
 adb logcat -v threadtime > "$out/launch.txt" &
 log_pid=$!
 snapshot() {
+  local remote="/sdcard/kiwi-$1.xml" attempt
   adb shell dumpsys activity activities > "$out/$1-activities.txt"
   grep -E 'ResumedActivity|mFocusedApp' "$out/$1-activities.txt" | head -4 || true
   adb exec-out screencap -p > "$out/$1.png" || true
-  if timeout 12 adb shell uiautomator dump "/sdcard/kiwi-$1.xml" >/dev/null; then
-    adb pull "/sdcard/kiwi-$1.xml" "$out/$1.xml" >/dev/null || true
-  fi
+  # UiAutomation sometimes exits with a Binder error during teardown.
+  # Retry the observation only, never the action or the browser launch.
+  rm -f "$out/$1.xml"
+  for attempt in 1 2 3; do
+    adb shell rm -f "$remote"
+    if timeout 12 adb shell uiautomator dump "$remote" >/dev/null &&
+        adb pull "$remote" "$out/$1.xml" >/dev/null &&
+        grep -q '</hierarchy>' "$out/$1.xml"; then
+      return 0
+    fi
+    rm -f "$out/$1.xml"
+    if [[ $1 == first || $attempt == 3 ]]; then break; fi
+    sleep 2
+  done
+  echo "No UI hierarchy captured for $1"
 }
 diagnose_stall() {
   local pid
