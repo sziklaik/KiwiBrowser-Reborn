@@ -219,6 +219,40 @@ PY
   read -r x y <<< "$coords"
   adb shell input tap "$x" "$y"
 }
+test_settings() {
+  local page=$1 round menu result
+  for round in 1 2 3 4; do
+    menu="${page}_menu_$round"
+    result="${page}_settings_$round"
+    tap_browser_control "$page" menu_button
+    sleep 1
+    snapshot "$menu"
+    check_app
+    grep -Eq 'new_tab_menu_id|new_incognito_tab_menu_id' "$out/$menu.xml"
+    if [[ $round == 1 || $round == 3 ]]; then
+      adb shell input keyevent KEYCODE_BACK
+    else
+      if ! tap_browser_control "$menu" preferences_id Settings; then
+        adb shell input swipe 800 1640 800 440 500
+        sleep 1
+        snapshot "${menu}_scroll"
+        tap_browser_control "${menu}_scroll" preferences_id Settings
+      fi
+      sleep 6
+      snapshot "$result"
+      check_app
+      grep -F 'ResumedActivity' "$out/$result-activities.txt" | grep -q 'SettingsActivity'
+      interactive "$result"
+      adb shell input keyevent KEYCODE_BACK
+    fi
+    sleep 2
+    check_app
+    snapshot "${page}_back_$round"
+    grep -q '/menu_button"' "$out/${page}_back_$round.xml"
+    echo "Menu cycle $page $round passed"
+  done
+}
+if [[ ${CHECK_SETTINGS:-false} == true ]]; then test_settings browser; fi
 if [[ ${BROWSER_VIA_MENU:-false} == true ]]; then
   tap_browser_control browser menu_button
   sleep 2
@@ -244,3 +278,4 @@ if grep -q 'id/sad_tab_title' "$out/extensions.xml"; then
   exit 1
 fi
 grep -Ei '([/:]extensions|Developer mode|from store|Search extensions)' "$out/extensions.xml" > /dev/null
+if [[ ${CHECK_SETTINGS:-false} == true ]]; then test_settings extensions; fi
