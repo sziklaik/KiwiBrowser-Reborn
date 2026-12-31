@@ -113,14 +113,16 @@ def check_surface(tree, area, dark, minimum):
 
 
 def early_focus_frame(x, y):
-    # Keep USB/ADB transfer time out of the measurement. Read the device's
-    # monotonic clock around input and the complete uncompressed capture.
+    # screencap produces one immutable frame. Timestamp the first pixels on
+    # the device, before writing the rest of the 10 MB buffer or using ADB.
     path = "/data/local/tmp/kiwi-focus.raw"
     try:
         timings = shell(
             "set -e; cat /proc/uptime; "
-            f"input tap {x} {y}; cat /proc/uptime; sleep 0.15; "
-            f"screencap > {path}; cat /proc/uptime"
+            f"input tap {x} {y}; cat /proc/uptime; sleep 0.10; "
+            "screencap | { "
+            f"dd bs=1 count=64 of={path} 2>/dev/null; "
+            f"cat /proc/uptime; cat >> {path}; }}"
         )
         start, tapped, captured = (
             float(line.split()[0]) for line in timings.splitlines()
