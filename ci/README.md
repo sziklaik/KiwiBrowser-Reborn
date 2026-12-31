@@ -56,3 +56,8 @@ menu and navigating to Settings on the new tab and Extensions pages.
 Use `[browser] [site]` to run the same checks against a loopback-only HTTP
 fixture. The web page also exercises the ad blocking control, which is not
 present on internal pages. These checks do not need an external test site.
+
+Use `[browser] [touch]` to test navigation while two fingers are down. A
+disposable instrumentation APK drives the emulator. It targets only itself.
+The offline fixture navigates to a second local document on the second
+pointer down. Neither the fixture nor the UI driver is part of the browser.

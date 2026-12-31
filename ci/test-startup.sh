@@ -177,6 +177,11 @@ adb shell svc wifi disable
 adb shell svc data disable
 [[ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
 printf '%s\n' '_ --disable-fre --single-process --disable-background-networking --proxy-server=127.0.0.1:9 --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"' > "$out/browser-flags.txt"
+if [[ ${CHECK_TWO_FINGER_NAV:-false} == true ]]; then
+  # The failure requires reusing the input stream across a document change.
+  # A fresh render widget would not have the ongoing touch sequence.
+  sed -i 's/$/ --disable-features=BackForwardCache,RenderDocument --validate-input-event-stream/' "$out/browser-flags.txt"
+fi
 adb push "$out/browser-flags.txt" /data/local/tmp/chrome-command-line
 launch || true
 sleep 20
@@ -221,7 +226,37 @@ PY
   adb shell input tap "$x" "$y"
 }
 test_settings() {
-  local page=$1 round menu result
+  local page=$1 round menu result pid
+  pid=$(awk -v app="$package" '/app=ProcessRecord/ {
+    split($2, fields, /[:\/]/)
+    if (fields[2] == app) {print fields[1]; exit}
+  }' "$out/$page-activities.txt")
+  [[ "$pid" =~ ^[0-9]+$ ]]
+  if [[ $page == site ]]; then
+    # Toggle twice, verifying that the browser reloads the local page.
+    # The screenshots also capture the checkbox before and after each tap.
+    for round in 1 2; do
+      tap_browser_control site menu_button
+      sleep 1
+      menu="site_adblock_$round"
+      snapshot "$menu"
+      check_app
+      if ! grep -q '/adblock_id"' "$out/$menu.xml"; then
+        adb shell input swipe 800 1640 800 440 500
+        sleep 1
+        snapshot "${menu}_scroll"
+        menu="${menu}_scroll"
+      fi
+      tap_browser_control "$menu" adblock_id
+      sleep 5
+      snapshot "site_reload_$round"
+      check_app
+      grep -q '127.0.0.1' "$out/site_reload_$round.xml"
+      grep -q '/menu_button"' "$out/site_reload_$round.xml"
+      grep -Fq " $pid:$package/" "$out/site_reload_$round-activities.txt"
+      echo "Ad blocking toggle $round passed"
+    done
+  fi
   for round in 1 2 3 4; do
     menu="${page}_menu_$round"
     result="${page}_settings_$round"
@@ -233,7 +268,7 @@ test_settings() {
     if [[ $round == 1 || $round == 3 ]]; then
       adb shell input keyevent KEYCODE_BACK
     else
-      if ! tap_browser_control "$menu" preferences_id Settings; then
+      if [[ $page == site ]] || ! tap_browser_control "$menu" preferences_id Settings; then
         adb shell input swipe 800 1640 800 440 500
         sleep 1
         snapshot "${menu}_scroll"
@@ -244,12 +279,15 @@ test_settings() {
       check_app
       grep -F 'ResumedActivity' "$out/$result-activities.txt" | grep -q 'SettingsActivity'
       interactive "$result"
+      grep -Fq " $pid:$package/" "$out/$result-activities.txt"
+      grep -Eq 'Search engine|Homepage|Passwords|Autofill' "$out/$result.xml"
       adb shell input keyevent KEYCODE_BACK
     fi
     sleep 2
     check_app
     snapshot "${page}_back_$round"
     grep -q '/menu_button"' "$out/${page}_back_$round.xml"
+    grep -Fq " $pid:$package/" "$out/${page}_back_$round-activities.txt"
     echo "Menu cycle $page $round passed"
   done
 }
@@ -264,7 +302,7 @@ if [[ ${CHECK_SITE_MENU:-false} == true || ${CHECK_TWO_FINGER_NAV:-false} == tru
 <script>
 document.addEventListener('touchstart', event => {
   event.preventDefault();
-  if (event.touches.length === 2) location.assign('/finished.html');
+  if (event.touches.length === 2) setTimeout(() => location.assign('/finished.html'), 400);
 }, {passive: false});
 </script>
 HTML
