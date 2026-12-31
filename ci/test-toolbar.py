@@ -221,8 +221,10 @@ def main():
     check_surface(light, "recycler_view", False, 0.55)
     dark = tap(light, "dark" if find(light, "dark") is not None else "Dark", "dark", 5)
     check_surface(dark, "recycler_view", True, 0.55)
-    # Scroll to the second row, so the first row is also fully in view.
-    settings = scroll_to(back("dark-settings"), "Clear browsing data", "privacy-scroll")
+    # The category header and the clickable preference share their title.
+    # A partially visible Clear browsing data row can precede the target.
+    settings = scroll_to(back("dark-settings"), "Privacy and security", "privacy")
+    bounds(settings, "Clear browsing data")
     privacy = tap(settings, "Privacy and security", "privacy", 4)
     bounds(privacy, "Close all tabs")
     back("back-to-main")
