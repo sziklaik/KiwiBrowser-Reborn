@@ -402,4 +402,8 @@ if grep -q 'id/sad_tab_title' "$out/extensions.xml"; then
   exit 1
 fi
 grep -Ei '([/:]extensions|Developer mode|from store|Search extensions)' "$out/extensions.xml" > /dev/null
-if [[ ${CHECK_SETTINGS:-false} == true ]]; then test_settings extensions; fi
+if [[ ${CHECK_SETTINGS:-false} == true ]]; then
+  test_settings extensions
+  python3 ci/test-toolbar.py
+  check_app
+fi

@@ -177,6 +177,15 @@
         <item android:id="@+id/managed_by_menu_id"
             android:title="@string/managed_browser"
             android:icon="@drawable/ic_business" />
+        <item android:id="@id/clear_data_menu_id"
+            android:title="@string/main_menu_clear_data"
+            android:icon="@drawable/ic_clear_data" />
+        <item android:id="@id/exit_id"
+            android:title="@string/main_menu_exit"
+            android:icon="@drawable/ic_exit_to_app_white_24dp" />
+        <item android:id="@id/disable_proxy_id"
+            android:title="@string/main_menu_disable_proxy"
+            android:icon="@drawable/ic_link_grey600_36dp" />
     </group>
 
     <!-- Items shown only in the tab switcher -->

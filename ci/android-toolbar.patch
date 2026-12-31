@@ -1,0 +1,109 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java
+index 97b5e76..dae9589 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java
+@@ -13,6 +13,7 @@ import androidx.annotation.Nullable;
+ import androidx.annotation.VisibleForTesting;
+
+ import org.chromium.base.Callback;
++import org.chromium.base.ContextUtils;
+ import org.chromium.base.jank_tracker.JankTracker;
+ import org.chromium.base.metrics.RecordUserAction;
+ import org.chromium.base.supplier.ObservableSupplier;
+@@ -431,12 +432,19 @@ public class LayoutManagerChrome
+
+         @Override
+         public void onSwipeStarted(@ScrollDirection int direction, MotionEvent ev) {
++            // The gesture detector has already checked the drag threshold and isSwipeEnabled.
++            // Never forward an upward swipe to the horizontal tab carousel.
++            if (direction == ScrollDirection.UP) {
++                mScrollDirection = direction;
++                showLayout(LayoutType.TAB_SWITCHER, true);
++                return;
++            }
+             mScrollDirection = ScrollDirection.UNKNOWN;
+         }
+
+         @Override
+         public void onSwipeUpdated(MotionEvent current, float tx, float ty, float dx, float dy) {
+-            if (mToolbarSwipeLayout == null) return;
++            if (mScrollDirection == ScrollDirection.UP || mToolbarSwipeLayout == null) return;
+
+             float x = current.getRawX() * mPxToDp;
+             float y = current.getRawY() * mPxToDp;
+@@ -518,6 +526,12 @@ public class LayoutManagerChrome
+                 return false;
+             }
+
++            if (direction == ScrollDirection.UP) {
++                return mSupportSwipeDown && mOverviewLayout != null
++                        && !ChromeAccessibilityUtil.get().isAccessibilityEnabled()
++                        && ContextUtils.getAppSharedPreferences().getBoolean(
++                                "up_swipe_mode_enabled", false);
++            }
+             if (direction == ScrollDirection.DOWN) {
+                 boolean isAccessibility = ChromeAccessibilityUtil.get().isAccessibilityEnabled();
+                 return mOverviewLayout != null && !isAccessibility;
+diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/voice/VoiceRecognitionUtil.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/voice/VoiceRecognitionUtil.java
+index 222de38..78fae0f 100644
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/voice/VoiceRecognitionUtil.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/voice/VoiceRecognitionUtil.java
+@@ -12,6 +12,7 @@ import android.speech.RecognizerIntent;
+ import androidx.annotation.Nullable;
+ import androidx.annotation.VisibleForTesting;
+
++import org.chromium.base.ContextUtils;
+ import org.chromium.base.FeatureList;
+ import org.chromium.base.PackageManagerUtils;
+ import org.chromium.base.ThreadUtils;
+@@ -58,6 +59,9 @@ public class VoiceRecognitionUtil {
+         assert LibraryLoader.getInstance().isInitialized()
+             : "Premature call to check VoiceSearch eligibility may not return reliable information";
+
++        if (!ContextUtils.getAppSharedPreferences().getBoolean("enable_voice_search", false)) {
++            return false;
++        }
+         if (androidPermissionDelegate == null) return false;
+         if (!androidPermissionDelegate.hasPermission(Manifest.permission.RECORD_AUDIO)
+                 && !androidPermissionDelegate.canRequestPermission(
+diff --git a/components/browser_ui/styles/android/java/res/values/colors.xml b/components/browser_ui/styles/android/java/res/values/colors.xml
+index c834d5c..faae85a 100644
+--- a/components/browser_ui/styles/android/java/res/values/colors.xml
++++ b/components/browser_ui/styles/android/java/res/values/colors.xml
+@@ -10,8 +10,7 @@
+     <color name="explanation_text_color">#909090</color>
+
+     <!-- Toolbar colors -->
+-    <!-- Same as ?attr/colorSurface. -->
+-    <color name="toolbar_background_primary_dark">@color/default_bg_color_dark</color>
++    <color name="toolbar_background_primary_dark">@android:color/black</color>
+
+     <!-- Infobar colors -->
+     <color name="infobar_icon_drawable_color">@color/default_icon_color_accent1_tint_list</color>
+diff --git a/components/browser_ui/styles/android/java/res/values/dimens.xml b/components/browser_ui/styles/android/java/res/values/dimens.xml
+index 335125f..3fe3cfe 100644
+--- a/components/browser_ui/styles/android/java/res/values/dimens.xml
++++ b/components/browser_ui/styles/android/java/res/values/dimens.xml
+@@ -16,7 +16,7 @@
+
+     <!-- Toolbar dimensions -->
+     <dimen name="toolbar_shadow_height">8dp</dimen>
+-    <dimen name="toolbar_hairline_height">1dp</dimen>
++    <dimen name="toolbar_hairline_height">0dp</dimen>
+
+     <!-- Alpha values for various things -->
+     <item name="icon_animated_faded_alpha" format="float" type="dimen">0.3</item>
+diff --git a/ui/android/java/res/values-night/colors.xml b/ui/android/java/res/values-night/colors.xml
+index dd3a493..7f449c5 100644
+--- a/ui/android/java/res/values-night/colors.xml
++++ b/ui/android/java/res/values-night/colors.xml
+@@ -25,6 +25,9 @@
+     <color name="default_icon_color_disabled_baseline">@color/default_icon_color_disabled_light</color>
+     <color name="default_icon_color_disabled_inverse_baseline">@color/default_icon_color_disabled_dark</color>
+
++    <!-- Kiwi uses true black only for the night variant of the base surface. -->
++    <color name="baseline_neutral_900">#000000</color>
++
+     <!-- Common background and branding color. -->
+     <color name="default_bg_color_baseline">@color/default_bg_color_dark</color>
+     <color name="default_bg_color_secondary">@color/default_bg_color_secondary_dark</color>

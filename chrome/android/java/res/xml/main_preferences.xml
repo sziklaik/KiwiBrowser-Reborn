@@ -21,7 +21,7 @@
         android:title="@string/sync_category_title"/>
     <org.chromium.components.browser_ui.settings.ChromeBasePreference
         android:key="google_services"
-        android:order="14"
+        android:order="13"
         android:title="@string/prefs_google_services"
         android:icon="@drawable/ics_services"
         app:iconTint="@color/default_icon_color_tint_list"
@@ -116,16 +116,38 @@
         android:key="toolbar_shortcut"
         android:order="11"
         android:title="@string/toolbar_shortcut"/>
-    <Preference
+    <org.chromium.components.browser_ui.settings.ChromeBasePreference
         android:fragment="org.chromium.components.browser_ui.accessibility.AccessibilitySettings"
         android:key="accessibility"
         android:order="11"
         android:icon="@drawable/ics_accessibility"
         android:title="@string/prefs_accessibility"
         app:iconTint="@color/default_icon_color_tint_list"/>
+    <PreferenceCategory
+        android:key="privacy_section"
+        android:order="12"
+        android:title="@string/prefs_privacy_security"/>
+    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+        android:fragment="org.chromium.chrome.browser.privacy.settings.PrivacySettings"
+        android:key="privacy"
+        android:order="13"
+        android:icon="@drawable/ics_privacy_security"
+        android:title="@string/prefs_privacy_security"
+        app:iconTint="@color/default_icon_color_tint_list"/>
+    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+        android:fragment="org.chromium.chrome.browser.browsing_data.ClearBrowsingDataTabsFragment"
+        android:key="clear_browsing_data"
+        android:order="13"
+        android:icon="@drawable/ics_clear_data"
+        android:title="@string/clear_browsing_data_title"
+        app:iconTint="@color/default_icon_color_tint_list"/>
+    <PreferenceCategory
+        android:key="advanced_section"
+        android:order="14"
+        android:title="@string/prefs_section_advanced"/>
     <org.chromium.components.browser_ui.settings.ChromeBasePreference
         android:key="notifications"
-        android:order="12"
+        android:order="22"
         android:icon="@drawable/ics_notifications"
         android:title="@string/prefs_notifications"
         app:iconTint="@color/default_icon_color_tint_list"/>

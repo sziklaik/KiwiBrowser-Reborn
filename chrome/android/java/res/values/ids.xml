@@ -16,7 +16,7 @@
     <item name="tabswitcher_single_drawable" type="id"/>
     <item name="custom_tab_bottom_bar_wrapper" type="id"/>
 
-    <!-- Kiwi action IDs used by the menu handlers even when omitted from main_menu. -->
+    <!-- Kiwi actions shared by the main menu and activity. -->
     <item type="id" name="clear_data_menu_id" />
     <item type="id" name="disable_proxy_id" />
     <item type="id" name="exit_id" />

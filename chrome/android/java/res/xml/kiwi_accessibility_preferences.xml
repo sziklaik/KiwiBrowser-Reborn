@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <org.chromium.components.browser_ui.settings.ChromeBaseCheckBoxPreference
+        android:key="open_in_external_app"
+        android:defaultValue="false"
+        android:title="@string/accessibility_preferences_open_in_external_application_title"
+        android:summary="@string/accessibility_preferences_open_in_external_application_summary" />
+    <org.chromium.components.browser_ui.settings.ChromeBaseCheckBoxPreference
+        android:key="side_swipe_mode_enabled"
+        android:defaultValue="true"
+        android:title="@string/accessibility_preferences_enable_side_swipe_title"
+        android:summary="@string/accessibility_preferences_enable_side_swipe_summary" />
+    <org.chromium.components.browser_ui.settings.ChromeBaseCheckBoxPreference
+        android:key="show_extensions_first"
+        android:defaultValue="false"
+        android:title="@string/accessibility_preferences_show_extensions_first_title"
+        android:summary="@string/accessibility_preferences_show_extensions_first_summary" />
+    <org.chromium.components.browser_ui.settings.ChromeBaseCheckBoxPreference
+        android:key="desktop_mode"
+        android:defaultValue="false"
+        android:title="@string/website_settings_desktop_mode"
+        android:summary="@string/website_settings_desktop_mode_enabled" />
+</PreferenceScreen>

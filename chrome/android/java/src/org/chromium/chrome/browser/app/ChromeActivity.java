@@ -2768,7 +2768,8 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
         }
 
         if (id == R.id.disable_proxy_id) {
-            AppMenuBridge.disableProxy(Profile.fromWebContents(currentTab.getWebContents()).getOriginalProfile());
+            AppMenuBridge.disableProxy(Profile.getLastUsedRegularProfile());
+            return true;
         }
 
         if (id == R.id.auto_dark_web_contents_id || id == R.id.auto_dark_web_contents_check_id) {
@@ -2845,12 +2846,14 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
             RecordUserAction.record("ClearBrowsingDataFromMainMenu");
             SettingsLauncher settingsLauncher = new SettingsLauncherImpl();
             settingsLauncher.launchSettingsActivity(this, ClearBrowsingDataTabsFragment.class);
+            return true;
         }
 
         if (id == R.id.exit_id) {
             RecordUserAction.record("MobileMenuExit");
             getTabModelSelector().closeAllTabs();
             ApplicationLifetime.terminate(false);
+            return true;
         }
 
         return false;

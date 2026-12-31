@@ -65,18 +65,14 @@ public class TabSwitcherActionMenuCoordinator {
     // internal helper function to create a long click listener.
     protected static OnLongClickListener createOnLongClickListener(
             TabSwitcherActionMenuCoordinator menu, Callback<Integer> onItemClicked, OnClickListener newTabClickHandler) {
-        if (!ContextUtils.getAppSharedPreferences().getBoolean("tabswitcher_opens_contextual_menu", false)) {
-            return new OnLongClickListener() {
-                @Override
-                public boolean onLongClick(View view) {
-                    recordUserActions(R.id.new_tab_menu_id);
-                    newTabClickHandler.onClick(view);
-                    return true;
-                }
-            };
-        }
-
         return (view) -> {
+            if (newTabClickHandler != null
+                    && !ContextUtils.getAppSharedPreferences().getBoolean(
+                            "tabswitcher_opens_contextual_menu", false)) {
+                recordUserActions(R.id.new_tab_menu_id);
+                newTabClickHandler.onClick(view);
+                return true;
+            }
             Context context = view.getContext();
             menu.displayMenu(context, (ListMenuButton) view, menu.buildMenuItems(), (id) -> {
                 // TODO(crbug.com/1317817): Refactor to allow subclasses to record different user

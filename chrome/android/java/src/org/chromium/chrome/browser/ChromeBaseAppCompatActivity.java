@@ -246,6 +246,11 @@ public class ChromeBaseAppCompatActivity extends AppCompatActivity
         if (ChromeFeatureList.sDynamicColorButtonsAndroid.isEnabled()) {
             setTheme(R.style.ThemeOverlay_DynamicButtons);
         }
+
+        // Dynamic colors can replace colorSurface even when the night palette is black.
+        if (getNightModeStateProvider().isInNightMode()) {
+            setTheme(R.style.ThemeOverlay_KiwiBlack);
+        }
     }
 
     /**

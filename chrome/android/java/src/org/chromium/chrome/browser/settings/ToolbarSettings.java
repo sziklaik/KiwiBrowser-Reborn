@@ -9,6 +9,7 @@ import androidx.preference.TwoStatePreference;
 import org.chromium.base.ContextUtils;
 import org.chromium.chrome.R;
 import org.chromium.chrome.browser.ApplicationLifetime;
+import org.chromium.chrome.browser.util.ChromeAccessibilityUtil;
 import org.chromium.components.browser_ui.settings.SettingsUtils;
 
 /** Configures the toolbar and prompts for a restart when its layout changes. */
@@ -17,9 +18,29 @@ public final class ToolbarSettings extends PreferenceFragmentCompat {
   public void onCreatePreferences(Bundle state, String rootKey) {
     requireActivity().setTitle(R.string.preferences_toolbar);
     SettingsUtils.addPreferencesFromResource(this, R.xml.toolbar_preferences);
+    bind("keep_address_bar_content", false, false);
+    bindToolbarVisibility();
+    bind("tabswitcher_opens_contextual_menu", false, false);
+    bind("up_swipe_mode_enabled", false, false);
+    bind("enable_voice_search", false, false);
     bind("enable_bottom_toolbar", false, true);
     bind("enable_overscroll_button", true, true);
-    bind("keep_address_bar_content", false, false);
+  }
+
+  private void bindToolbarVisibility() {
+    TwoStatePreference preference = findPreference("keep_toolbar_visible");
+    SharedPreferences prefs = ContextUtils.getAppSharedPreferences();
+    String key = "keep_toolbar_visible_configuration";
+    String current = prefs.getString(key, "unknown");
+    preference.setChecked(
+        "unknown".equals(current)
+            ? ChromeAccessibilityUtil.get().isAccessibilityEnabled()
+            : "on".equals(current));
+    preference.setOnPreferenceChangeListener(
+        (item, value) -> {
+          prefs.edit().putString(key, (Boolean) value ? "on" : "off").apply();
+          return true;
+        });
   }
 
   private void bind(String key, boolean defaultValue, boolean restart) {

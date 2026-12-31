@@ -5,6 +5,7 @@
 package org.chromium.chrome.browser.tab;
 
 import android.annotation.SuppressLint;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Message;
 
@@ -43,6 +44,10 @@ public class TabStateBrowserControlsVisibilityDelegate
     private WebContents mWebContents;
 
     private boolean mIsFullscreenWaitingForLoad;
+    private final SharedPreferences.OnSharedPreferenceChangeListener mToolbarListener =
+            (prefs, key) -> {
+                if ("keep_toolbar_visible_configuration".equals(key)) updateVisibilityConstraints();
+            };
 
     /**
      * Basic constructor.
@@ -52,6 +57,8 @@ public class TabStateBrowserControlsVisibilityDelegate
         super(BrowserControlsState.BOTH);
 
         mTab = (TabImpl) tab;
+        ContextUtils.getAppSharedPreferences().registerOnSharedPreferenceChangeListener(
+                mToolbarListener);
 
         mTab.addObserver(new EmptyTabObserver() {
             @SuppressLint("HandlerLeak")
@@ -150,6 +157,8 @@ public class TabStateBrowserControlsVisibilityDelegate
 
             @Override
             public void onDestroyed(Tab tab) {
+                ContextUtils.getAppSharedPreferences().unregisterOnSharedPreferenceChangeListener(
+                        mToolbarListener);
                 super.onDestroyed(tab);
 
                 // Remove pending handler actions to prevent memory leaks.
@@ -177,7 +186,8 @@ public class TabStateBrowserControlsVisibilityDelegate
         if (webContents == null || webContents.isDestroyed()) return false;
 
         GURL url = mTab.getUrl();
-        boolean enableHidingBrowserControls = url != null;
+        if (url == null) return false;
+        boolean enableHidingBrowserControls = true;
         enableHidingBrowserControls &= !url.getScheme().equals(UrlConstants.CHROME_SCHEME);
         enableHidingBrowserControls &= !url.getScheme().equals(UrlConstants.CHROME_NATIVE_SCHEME);
 
@@ -195,19 +205,9 @@ public class TabStateBrowserControlsVisibilityDelegate
         enableHidingBrowserControls &= !ChromeAccessibilityUtil.get().isAccessibilityEnabled();
         enableHidingBrowserControls &= DeviceClassManager.enableFullscreen();
 
-        String KeepToolbarSetting = ContextUtils.getAppSharedPreferences().getString("keep_toolbar_visible_configuration", "unknown");
-        if (KeepToolbarSetting.equals("unknown")) {
-          if (ChromeAccessibilityUtil.get().isAccessibilityEnabled())
-            enableHidingBrowserControls &= false;
-          else
-            enableHidingBrowserControls &= true;
-        } else if (KeepToolbarSetting.equals("on")) {
-            enableHidingBrowserControls &= false;
-        } else {
-            enableHidingBrowserControls &= true;
-        }
-
-        return enableHidingBrowserControls;
+        return enableHidingBrowserControls
+                && !"on".equals(ContextUtils.getAppSharedPreferences().getString(
+                        "keep_toolbar_visible_configuration", "unknown"));
     }
 
     /**

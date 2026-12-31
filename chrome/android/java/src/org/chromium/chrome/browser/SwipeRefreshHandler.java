@@ -201,7 +201,10 @@ public class SwipeRefreshHandler
             return mSwipeRefreshLayout.start(ChromeFeatureList.isEnabled(
                     ChromeFeatureList.OPTIMIZE_LAYOUTS_FOR_PULL_REFRESH));
         } else if (type == OverscrollAction.HISTORY_NAVIGATION) {
-            if (mNavigationCoordinator != null) {
+            // Gate the whole gesture, including its initial UI and matching release.
+            if (mNavigationCoordinator != null
+                    && ContextUtils.getAppSharedPreferences().getBoolean(
+                            "side_swipe_mode_enabled", true)) {
                 mNavigationCoordinator.startGesture();
                 boolean navigable =
                         mNavigationCoordinator.triggerUi(navigateForward, startX, startY);
@@ -227,8 +230,6 @@ public class SwipeRefreshHandler
         if (mSwipeType == OverscrollAction.PULL_TO_REFRESH) {
             mSwipeRefreshLayout.pull(yDelta);
         } else if (mSwipeType == OverscrollAction.HISTORY_NAVIGATION) {
-            if (!ContextUtils.getAppSharedPreferences().getBoolean("side_swipe_mode_enabled", true))
-                return;
             if (mNavigationCoordinator != null) mNavigationCoordinator.pull(xDelta);
         }
         TraceEvent.end("SwipeRefreshHandler.pull");
@@ -240,8 +241,6 @@ public class SwipeRefreshHandler
         if (mSwipeType == OverscrollAction.PULL_TO_REFRESH) {
             mSwipeRefreshLayout.release(allowRefresh);
         } else if (mSwipeType == OverscrollAction.HISTORY_NAVIGATION) {
-            if (!ContextUtils.getAppSharedPreferences().getBoolean("side_swipe_mode_enabled", true))
-                return;
             if (mNavigationCoordinator != null) mNavigationCoordinator.release(allowRefresh);
         }
         TraceEvent.end("SwipeRefreshHandler.release");

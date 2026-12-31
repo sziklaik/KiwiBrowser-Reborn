@@ -435,6 +435,11 @@
       <!-- TODO(https://crbug.com/1216642): Move color attributes here. -->
     </style>
 
+    <style name="ThemeOverlay.KiwiBlack" parent="">
+        <item name="colorSurface">@android:color/black</item>
+        <item name="android:colorBackground">@android:color/black</item>
+    </style>
+
     <style name="ThemeOverlay.DisableOverscroll" parent="">
         <item name="android:overScrollMode">never</item>
     </style>

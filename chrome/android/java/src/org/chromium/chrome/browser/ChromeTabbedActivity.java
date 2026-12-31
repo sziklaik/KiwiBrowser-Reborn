@@ -229,8 +229,6 @@ import java.util.Locale;
 
 import org.chromium.chrome.browser.homepage.HomepageManager;
 
-import android.animation.ValueAnimator;
-
 /**
  * This is the main activity for ChromeMobile when not running in document mode.  All the tabs
  * are accessible via a chrome specific tab switching UI.
@@ -920,12 +918,6 @@ public class ChromeTabbedActivity extends ChromeActivity<ChromeActivityComponent
                         ChromeSwitches.ENABLE_INCOGNITO_SNAPSHOTS_IN_ANDROID_RECENTS)) {
                 IncognitoTabSnapshotController.createIncognitoTabSnapshotController(
                         this, getWindow(), mLayoutManager, mTabModelSelector);
-            }
-
-            try {
-                ValueAnimator.class.getMethod("setDurationScale", float.class).invoke(null, 0.60f);
-            } catch (Throwable t) {
-
             }
 
             mUIWithNativeInitialized = true;

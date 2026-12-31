@@ -18,10 +18,10 @@
     <string name="main_menu_turn_on_night_mode">Turn on night mode</string>
     <string name="main_menu_turn_off_night_mode">Turn off night mode</string>
 
-    <string name="main_menu_exit">Exit</string>
+    <string name="main_menu_exit">Exit and close all tabs</string>
     <string name="main_menu_extensions">Extensions</string>
 
-    <string name="main_menu_disable_proxy">Disable proxy / VPN</string>
+    <string name="main_menu_disable_proxy">Disable browser proxy</string>
 
     <string name="menu_import_bookmarks">Import bookmarks</string>
     <string name="menu_export_bookmarks">Export bookmarks</string>
@@ -60,6 +60,8 @@
     <string name="accessibility_preferences_enable_side_swipe_title">Edge swipe</string>
     <string name="accessibility_preferences_enable_side_swipe_summary">Enable swipe-left and swipe-right gestures on the edges of the page to navigate history</string>
 
+    <string name="accessibility_preferences_enable_voice_search_title">Voice search</string>
+    <string name="accessibility_preferences_enable_voice_search_summary">Show a microphone in the address bar when speech recognition is available</string>
     <string name="accessibility_preferences_enable_up_swipe_title">Swipe-up to open tab switcher</string>
     <string name="accessibility_preferences_enable_up_swipe_summary">Swipe-up on the toolbar to open the tab switcher</string>
 

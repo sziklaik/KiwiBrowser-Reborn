@@ -53,6 +53,10 @@ alongside `[browser]` to use the Extensions item of the app menu.
 
 Use `[browser] [settings]` to repeat opening and dismissing the overflow
 menu and navigating to Settings on the new tab and Extensions pages.
+The same offline test checks the toolbar switches, the Privacy page, both
+theme backgrounds, URL focus and the long-press tab menu. It measures the
+right edge of the URL field with animator duration scale set to 10 on the
+disposable Pixel 5 emulator, then restores the previous scale.
 Use `[browser] [site]` to run the same checks against a loopback-only HTTP
 fixture. The web page also exercises the ad blocking control, which is not
 present on internal pages. These checks do not need an external test site.
