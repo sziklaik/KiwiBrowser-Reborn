@@ -228,12 +228,18 @@ PY
   read -r x y <<< "$coords"
   adb shell input tap "$x" "$y"
 }
-test_settings() {
-  local page=$1 round menu result pid
-  pid=$(awk -v app="$package" '/app=ProcessRecord/ {
+browser_pid() {
+  awk -v app="$package" '/app=ProcessRecord/ {
     split($2, fields, /[:\/]/)
     if (fields[2] == app) {print fields[1]; exit}
-  }' "$out/$page-activities.txt")
+  }' "$out/$1-activities.txt"
+}
+page_requests() {
+  grep -Ec 'GET /(finished\.html)? HTTP/.* (200|304) ' "$out/fixture.log"
+}
+test_settings() {
+  local page=$1 round menu result pid before
+  pid=$(browser_pid "$page")
   [[ "$pid" =~ ^[0-9]+$ ]]
   if [[ $page == site ]]; then
     # Toggle twice, verifying that the browser reloads the local page.
@@ -250,6 +256,7 @@ test_settings() {
         snapshot "${menu}_scroll"
         menu="${menu}_scroll"
       fi
+      before=$(page_requests)
       tap_browser_control "$menu" adblock_id
       sleep 5
       snapshot "site_reload_$round"
@@ -257,9 +264,9 @@ test_settings() {
       grep -q '127.0.0.1' "$out/site_reload_$round.xml"
       grep -q '/menu_button"' "$out/site_reload_$round.xml"
       grep -Fq " $pid:$package/" "$out/site_reload_$round-activities.txt"
-      # The initial request plus one reload per tap must reach the server.
+      # Each tap must cause a new request to reach the server.
       # The test page may be revalidated from cache (HTTP 304).
-      (( $(grep -Ec 'GET / HTTP/.* (200|304) ' "$out/fixture.log") >= round + 1 ))
+      (( $(page_requests) > before ))
       echo "Ad blocking toggle $round passed"
     done
   fi
@@ -338,11 +345,14 @@ HTML
   grep -q 'GET / HTTP/.* 200' "$out/fixture.log"
   grep -q '127.0.0.1' "$out/site.xml"
   if [[ ${CHECK_TWO_FINGER_NAV:-false} == true ]]; then
+    initial_pid=$(browser_pid site)
+    [[ "$initial_pid" =~ ^[0-9]+$ ]]
     bash ci/touch-test/run.sh
     sleep 5
     snapshot navigation
     grep -q 'GET /finished.html HTTP/.* 200' "$out/fixture.log"
     check_app
+    [[ "$(browser_pid navigation)" == "$initial_pid" ]]
     grep -q '/menu_button"' "$out/navigation.xml"
     if grep -q 'id/sad_tab_title' "$out/navigation.xml"; then exit 1; fi
     echo "Navigation with two pressed pointers passed"
