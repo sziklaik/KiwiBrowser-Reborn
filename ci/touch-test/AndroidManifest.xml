@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="test.kiwi.touch">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+    <application />
+    <instrumentation android:name=".TwoFingerNavigation" android:targetPackage="test.kiwi.touch" />
+</manifest>
