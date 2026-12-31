@@ -50,3 +50,9 @@ x86 emulator's ARM translation can fail in a separate renderer process.
 Neither normal launch uses test flags. Test switches are never packaged.
 By default the offline check types the URL and presses Enter. Add `[menu]`
 alongside `[browser]` to use the Extensions item of the app menu.
+
+Use `[browser] [settings]` to repeat opening and dismissing the overflow
+menu and navigating to Settings on the new tab and Extensions pages.
+Use `[browser] [site]` to run the same checks against a loopback-only HTTP
+fixture. The web page also exercises the ad blocking control, which is not
+present on internal pages. These checks do not need an external test site.

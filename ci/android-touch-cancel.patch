@@ -1,0 +1,71 @@
+diff --git a/content/browser/renderer_host/render_widget_host_view_android.cc b/content/browser/renderer_host/render_widget_host_view_android.cc
+index 353418f..f1207c9 100644
+--- a/content/browser/renderer_host/render_widget_host_view_android.cc
++++ b/content/browser/renderer_host/render_widget_host_view_android.cc
+@@ -95,6 +95,7 @@
+ #include "ui/events/blink/web_input_event_traits.h"
+ #include "ui/events/event_utils.h"
+ #include "ui/events/gesture_detection/gesture_provider_config_helper.h"
++#include "ui/events/gesture_detection/motion_event_generic.h"
+ #include "ui/gfx/android/view_configuration.h"
+ #include "ui/gfx/codec/jpeg_codec.h"
+ #include "ui/gfx/geometry/dip_util.h"
+@@ -1009,6 +1010,18 @@ bool RenderWidgetHostViewAndroid::OnTouchEvent(
+   if (web_event.GetType() == blink::WebInputEvent::Type::kUndefined)
+     return false;
+ 
++  // A navigation can cancel the gesture before the next Android event.
++  // Don't copy events on the common single-finger or MOVE paths.
++  using Action = ui::MotionEvent::Action;
++  if (event.GetAction() == Action::POINTER_DOWN ||
++      event.GetAction() == Action::POINTER_UP) {
++    last_pointer_change_ = event.Clone();
++  } else if (event.GetAction() == Action::DOWN ||
++             event.GetAction() == Action::UP ||
++             event.GetAction() == Action::CANCEL) {
++    last_pointer_change_.reset();
++  }
++
+   ui::LatencyInfo latency_info(ui::SourceEventType::TOUCH);
+   latency_info.AddLatencyNumber(ui::INPUT_EVENT_LATENCY_UI_COMPONENT);
+   if (ShouldRouteEvents()) {
+@@ -1045,13 +1058,23 @@ void RenderWidgetHostViewAndroid::ResetGestureDetection() {
+   const ui::MotionEvent* current_down_event =
+       gesture_provider_.GetCurrentDownEvent();
+   if (!current_down_event) {
++    last_pointer_change_.reset();
+     // A hard reset ensures prevention of any timer-based events that might fire
+     // after a touch sequence has ended.
+     gesture_provider_.ResetDetection();
+     return;
+   }
+ 
+-  std::unique_ptr<ui::MotionEvent> cancel_event = current_down_event->Cancel();
++  // Cancel every still-pressed pointer. Android's POINTER_UP event includes
++  // the lifted finger, which may have been the original DOWN pointer.
++  const auto& active = last_pointer_change_ ? *last_pointer_change_
++                                            : *current_down_event;
++  auto cancel_event = ui::MotionEventGeneric::CancelEvent(active);
++  if (active.GetAction() == ui::MotionEvent::Action::POINTER_UP &&
++      active.GetPointerCount() > 1) {
++    cancel_event->RemovePointerAt(active.GetActionIndex());
++  }
++  last_pointer_change_.reset();
+   if (gesture_provider_.OnTouchEvent(*cancel_event).succeeded) {
+     bool causes_scrolling = false;
+     ui::LatencyInfo latency_info(ui::SourceEventType::TOUCH);
+diff --git a/content/browser/renderer_host/render_widget_host_view_android.h b/content/browser/renderer_host/render_widget_host_view_android.h
+index b17e7e4..d56e3c0 100644
+--- a/content/browser/renderer_host/render_widget_host_view_android.h
++++ b/content/browser/renderer_host/render_widget_host_view_android.h
+@@ -522,6 +522,10 @@ class CONTENT_EXPORT RenderWidgetHostViewAndroid
+   // Android MotionEvent's) and touch event acks.
+   ui::FilteredGestureProvider gesture_provider_;
+ 
++  // The initial DOWN no longer describes the active pointer IDs after
++  // POINTER_DOWN or POINTER_UP. Keep only the latest such transition.
++  std::unique_ptr<ui::MotionEvent> last_pointer_change_;
++
+   // Handles gesture based text selection
+   StylusTextSelector stylus_text_selector_;
+ 

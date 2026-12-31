@@ -112,7 +112,6 @@ import org.chromium.content_public.browser.WebContents;
 
 import org.chromium.components.browser_ui.site_settings.SiteSettingsCategory;
 import org.chromium.components.browser_ui.site_settings.WebsitePreferenceBridge;
-import org.chromium.components.browser_ui.site_settings.WebsitePreferenceBridgeJni;
 import org.chromium.components.content_settings.ContentSettingsType;
 import org.chromium.components.content_settings.ContentSettingValues;
 
@@ -832,40 +831,24 @@ public class AppMenuPropertiesDelegateImpl implements AppMenuPropertiesDelegate 
     }
 
     protected void updateAdblockMenuItem(
-            Menu menu, Tab currentTab, boolean canShowAdblockMenu) {
-        MenuItem adblockMenuRow = menu.findItem(R.id.adblock_row_menu_id);
-        MenuItem adblockMenuLabel = menu.findItem(R.id.adblock_id);
-        MenuItem adblockMenuCheck = menu.findItem(R.id.adblock_check_id);
+            Menu menu, @Nullable Tab currentTab, boolean canShowAdblockMenu) {
+        MenuItem row = menu.findItem(R.id.adblock_row_menu_id);
+        if (row == null) return;
+        MenuItem label = menu.findItem(R.id.adblock_id);
+        MenuItem check = menu.findItem(R.id.adblock_check_id);
+        GURL url = currentTab == null ? null : currentTab.getUrl();
+        Profile profile = mTabModelSelector.getCurrentModel().getProfile();
+        boolean visible = canShowAdblockMenu && label != null && check != null && profile != null
+                && currentTab != null && !currentTab.isNativePage() && url != null
+                && url.isValid() && UrlUtilities.isHttpOrHttps(url);
+        row.setVisible(visible);
+        if (!visible) return;
 
-        if (currentTab == null || currentTab.getUrl() == null) { if (adblockMenuRow != null) adblockMenuRow.setVisible(false); return ; }
-        String url = currentTab.getUrl().getSpec();
-        boolean isChromeScheme = url.startsWith(UrlConstants.CHROME_URL_PREFIX)
-                || url.startsWith(UrlConstants.CHROME_NATIVE_URL_PREFIX);
-        // Also hide adblock desktop site on Reader Mode.
-        boolean isDistilledPage = DomDistillerUrlUtils.isDistilledPage(url);
-
-        // adsEnabled means "adBlockingEnabled"
-        boolean itemVisible = canShowAdblockMenu
-                && !isChromeScheme && !currentTab.isNativePage() && !isDistilledPage;
-        if (adblockMenuRow != null)
-            adblockMenuRow.setVisible(itemVisible);
-        if (!itemVisible) return;
-
-        boolean adBlockIsActive = (WebsitePreferenceBridgeJni.get().isContentSettingEnabled(Profile.getLastUsedRegularProfile(), ContentSettingsType.ADS) == false);
-        if (!adBlockIsActive) {
-            adblockMenuCheck.setChecked(false);
-            adblockMenuLabel.setIcon(R.drawable.ic_adblock_off);
-        } else {
-            int adblockSettingForThisSite = WebsitePreferenceBridgeJni.get().getPermissionSettingForOrigin(Profile.getLastUsedRegularProfile(), ContentSettingsType.ADS, currentTab.getUrl().getSpec(), currentTab.getUrl().getSpec());
-            if (adblockSettingForThisSite == ContentSettingValues.DEFAULT || adblockSettingForThisSite == ContentSettingValues.BLOCK){
-                adblockMenuCheck.setChecked(true);
-                adblockMenuLabel.setIcon(R.drawable.ic_adblock_on);
-            }
-            else {
-                adblockMenuCheck.setChecked(false);
-                adblockMenuLabel.setIcon(R.drawable.ic_adblock_off);
-            }
-       }
+        // ADS is a content setting. It has no PermissionContext in Chromium.
+        boolean blocked = WebsitePreferenceBridge.getContentSetting(
+                profile, ContentSettingsType.ADS, url, url) == ContentSettingValues.BLOCK;
+        check.setChecked(blocked);
+        label.setIcon(blocked ? R.drawable.ic_adblock_on : R.drawable.ic_adblock_off);
     }
 
     /**

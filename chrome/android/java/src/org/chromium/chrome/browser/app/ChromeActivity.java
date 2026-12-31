@@ -266,7 +266,6 @@ import org.chromium.components.browser_ui.settings.SettingsLauncher;
 import org.chromium.components.content_settings.ContentSettingValues;
 import org.chromium.components.content_settings.ContentSettingsType;
 import org.chromium.components.browser_ui.site_settings.WebsitePreferenceBridge;
-import org.chromium.components.browser_ui.site_settings.WebsitePreferenceBridgeJni;
 import org.chromium.ui.widget.Toast;
 
 import org.chromium.chrome.browser.AppMenuBridge;
@@ -2741,19 +2740,27 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
         }
 
         if (id == R.id.adblock_id || id == R.id.adblock_check_id) {
-            boolean adBlockIsActive = (WebsitePreferenceBridgeJni.get().isContentSettingEnabled(Profile.getLastUsedRegularProfile(), ContentSettingsType.ADS) == false);
-            if (!adBlockIsActive) {
-              WebsitePreferenceBridgeJni.get().setContentSettingEnabled(Profile.getLastUsedRegularProfile(), ContentSettingsType.ADS, false); // BLOCK
-            } else {
-              int adblockSettingForThisSite = WebsitePreferenceBridgeJni.get().getPermissionSettingForOrigin(Profile.getLastUsedRegularProfile(), ContentSettingsType.ADS, currentTab.getUrl().getSpec(), currentTab.getUrl().getSpec());
-              if (adblockSettingForThisSite == ContentSettingValues.DEFAULT || adblockSettingForThisSite == ContentSettingValues.BLOCK)
-                WebsitePreferenceBridgeJni.get().setPermissionSettingForOrigin(Profile.getLastUsedRegularProfile(), ContentSettingsType.ADS, currentTab.getUrl().getSpec(), currentTab.getUrl().getSpec(), ContentSettingValues.ALLOW);
-              else
-                WebsitePreferenceBridgeJni.get().setPermissionSettingForOrigin(Profile.getLastUsedRegularProfile(), ContentSettingsType.ADS, currentTab.getUrl().getSpec(), currentTab.getUrl().getSpec(), ContentSettingValues.DEFAULT);
+            // The tab can change between building the menu and tapping its checkbox.
+            GURL url = currentTab == null ? null : currentTab.getUrl();
+            Profile profile = getCurrentTabModel().getProfile();
+            if (currentTab == null || currentTab.isNativePage() || profile == null || url == null
+                    || !url.isValid() || !UrlUtilities.isHttpOrHttps(url)) {
+                return true;
             }
+
+            // Toggle this site's exception using the same store as the menu.
+            int setting = WebsitePreferenceBridge.getContentSetting(
+                    profile, ContentSettingsType.ADS, url, url);
+            int next = setting == ContentSettingValues.BLOCK
+                    ? ContentSettingValues.ALLOW : ContentSettingValues.BLOCK;
+            int defaultSetting = WebsitePreferenceBridge.getDefaultContentSetting(
+                    profile, ContentSettingsType.ADS);
+            WebsitePreferenceBridge.setContentSettingDefaultScope(profile, ContentSettingsType.ADS,
+                    url, url, next == defaultSetting ? ContentSettingValues.DEFAULT : next);
             currentTab.stopLoading();
             currentTab.reload();
             RecordUserAction.record("MobileMenuSwitchAdblock");
+            return true;
         }
 
         if (id == R.id.developer_tools_id) {
