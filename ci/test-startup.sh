@@ -176,7 +176,7 @@ adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
 [[ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
-printf '%s\n' '_ --disable-fre --single-process --disable-background-networking --proxy-server=127.0.0.1:9 --host-resolver-rules="MAP * ~NOTFOUND"' > "$out/browser-flags.txt"
+printf '%s\n' '_ --disable-fre --single-process --disable-background-networking --proxy-server=127.0.0.1:9 --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"' > "$out/browser-flags.txt"
 adb push "$out/browser-flags.txt" /data/local/tmp/chrome-command-line
 launch || true
 sleep 20
