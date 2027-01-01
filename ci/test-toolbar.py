@@ -262,6 +262,38 @@ def verify_shortcut(tree, expected):
         raise AssertionError(f"Expected active toolbar shortcut {expected}")
     if shortcut.get("enabled") != "true":
         raise AssertionError("Shortcut disabled")
+    if shortcut.get("clickable") != "true" or shortcut.get("long-clickable") != "true":
+        raise AssertionError("Shortcut is missing a tap or long-press action")
+
+
+def long_press(tree, label, name):
+    x1, y1, x2, y2 = bounds(tree, label)
+    x, y = (x1 + x2) // 2, (y1 + y2) // 2
+    shell("input", "swipe", x, y, x, y, 850)
+    return snapshot(name, 3)
+
+
+def check_extension_button(browser):
+    choices = long_press(browser, "optional_toolbar_button", "edit-shortcut")
+    bounds(choices, "Toolbar shortcut")
+    choices = scroll_to(choices, "Extensions", "selected-after-theme")
+    if not checked(choices, "Extensions"):
+        raise AssertionError("Theme change lost the active shortcut")
+    browser = back("shortcut-resumed")
+    verify_shortcut(browser, "Extensions")
+
+    # Start on a different document so an unresponsive icon cannot pass this check.
+    tap(browser, "url_bar", "input-version")
+    shell("input", "text", "chrome://version/")
+    shell("input", "keyevent", "KEYCODE_ENTER")
+    version = snapshot("version", 6)
+    if "version" not in find(version, "url_bar").get("text", ""):
+        raise AssertionError("Could not navigate away from the Extensions page")
+    verify_shortcut(version, "Extensions")
+    opened = tap(version, "optional_toolbar_button", "shortcut-extensions", 12)
+    opened = wait_for_web_node(opened, "devMode", "shortcut-extensions")
+    wait_for_web_node(opened, "Open Chrome Web Store", "shortcut-store")
+    print("Shortcut long-press, selection and Extensions navigation passed", flush=True)
 
 
 def save_fields(editor, values, prefix):
@@ -417,7 +449,19 @@ def check_extension_zip():
                 or find(dev, "url_bar").get("text", "").rstrip("/") != "chrome://extensions"):
             raise AssertionError("Unexpected extension page geometry")
         shell("input", "tap", 636, 590)
-    choose_zip(snapshot("picker", 5, PICKERS), filename)
+    # Generic Android pickers can offer capture sources. The archive test
+    # never grants microphone or camera permissions on the disposable AVD.
+    permissions = ("com.google.android.permissioncontroller", "com.android.permissioncontroller")
+    for step in range(3):
+        dialog = snapshot(f"picker-{step}", 4, PICKERS + permissions)
+        deny = next((node for node in dialog.iter("node")
+                     if node.get("package") in permissions and
+                     node.get("resource-id", "").endswith("/permission_deny_button")), None)
+        if deny is None:
+            break
+        left, top, right, bottom = map(int, re.findall(r"\d+", deny.get("bounds")))
+        shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
+    choose_zip(dialog, filename)
     installed = wait_for_web_node(snapshot("installed", 12), name, "installed")
     bounds(installed, name)
     print("Local MV3 ZIP installed from Android's document picker", flush=True)
@@ -479,16 +523,12 @@ def main():
     verify_shortcut(browser, "Extensions")
     check_surface(browser, "toolbar", True, 0.12)
     browser = check_focus(browser)
-    x1, y1, x2, y2 = bounds(browser, "tab_switcher_button")
-    x, y = (x1 + x2) // 2, (y1 + y2) // 2
-    shell("input", "swipe", x, y, x, y, 850)
-    popup = snapshot("long-press")
+    popup = long_press(browser, "tab_switcher_button", "long-press")
     bounds(popup, "New tab")
     bounds(popup, "New Incognito tab")
     browser = back("popup-closed")
     verify_shortcut(browser, "Extensions")
-    opened = tap(browser, "optional_toolbar_button", "shortcut-extensions", 8)
-    bounds(opened, "devMode")
+    check_extension_button(browser)
     print("Toolbar, shortcut, reflow, light/dark, URL focus, privacy and tab menu passed")
 
 
