@@ -81,6 +81,7 @@ overlay() {
     git -C "$src" apply "$repo/ci/android-parity.patch"
     git -C "$src" apply "$repo/ci/android-webstore.patch"
     git -C "$src" apply "$repo/ci/android-tiles.patch"
+    git -C "$src" apply "$repo/ci/android-shortcut.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }

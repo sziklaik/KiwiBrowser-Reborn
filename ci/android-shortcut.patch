@@ -1,0 +1,49 @@
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/optional_button/OptionalButtonView.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/optional_button/OptionalButtonView.java
+index f3cc0d5..7a23587 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/optional_button/OptionalButtonView.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/optional_button/OptionalButtonView.java
+@@ -341,10 +341,7 @@ class OptionalButtonView extends FrameLayout implements TransitionListener {
+         } else {
+             mButton.setVisibility(VISIBLE);
+             mButton.setImageDrawable(mIconDrawable);
+-            mButton.setOnClickListener(mClickListener);
+-            mButton.setLongClickable(mLongClickListener != null);
+-            mButton.setOnLongClickListener(mLongClickListener);
+-            mButton.setContentDescription(mContentDescription);
++            bindButtonActions();
+         }
+
+         // When finished expanding the action chip schedule the collapse transition in 3 seconds.
+@@ -626,6 +623,13 @@ class OptionalButtonView extends FrameLayout implements TransitionListener {
+         mState = State.RUNNING_HIDE_TRANSITION;
+     }
+
++    private void bindButtonActions() {
++        mButton.setOnClickListener(mClickListener);
++        mButton.setOnLongClickListener(mLongClickListener);
++        mButton.setLongClickable(mLongClickListener != null);
++        mButton.setContentDescription(mContentDescription);
++    }
++
+     private void showIcon(boolean animate) {
+         Transition transition = createShowHideTransition();
+         if (!animate) {
+@@ -641,6 +645,18 @@ class OptionalButtonView extends FrameLayout implements TransitionListener {
+         mAnimationImage.setVisibility(GONE);
+
+         mButton.setImageDrawable(mIconDrawable);
++        // Android may skip a delayed transition before layout or when one is already pending.
++        // Bind the icon now. A transition that actually starts will suspend and restore the
++        // listeners in onTransitionStart and onTransitionEnd.
++        bindButtonActions();
++        if (mNextButtonType == ButtonType.STATIC && !mTransitionRoot.isLaidOut()
++                && mFakeBeginTransitionForTesting == null) {
++            setWidth(mCollapsedStateWidthPx);
++            mButton.setVisibility(VISIBLE);
++            mCurrentButtonType = mNextButtonType;
++            mState = State.SHOWING_ICON;
++            return;
++        }
+
+         // Begin a transition, all layout changes after this call will be animated. The animation
+         // starts at the next frame.
