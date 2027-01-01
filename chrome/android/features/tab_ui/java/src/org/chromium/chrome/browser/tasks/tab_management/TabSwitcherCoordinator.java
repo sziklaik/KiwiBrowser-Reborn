@@ -252,7 +252,6 @@ public class TabSwitcherCoordinator
                 public void startedShowing() {
                     if (mMode == TabListMode.GRID) {
                         sIsGridTabSwitcherShowing = true;
-                        mTabListCoordinator.positionHorizontalTab();
                     }
                 }
 
@@ -262,7 +261,6 @@ public class TabSwitcherCoordinator
                 @Override
                 public void startedHiding() {
                     if (mMode == TabListMode.GRID) {
-                        mTabListCoordinator.cancelPageAlignment();
                         sIsGridTabSwitcherShowing = false;
                     }
                 }

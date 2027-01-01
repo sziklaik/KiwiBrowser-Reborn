@@ -20,6 +20,8 @@ import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Pair;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -100,6 +102,9 @@ class TabListRecyclerView
     private class TabListOnScrollListener extends RecyclerView.OnScrollListener {
         @Override
         public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
+            if (dx != 0 && mAlignOnOpen && getScrollState() == SCROLL_STATE_IDLE) {
+                schedulePageAlignment();
+            }
             final int yOffset = recyclerView.computeVerticalScrollOffset();
             if (yOffset == 0) {
                 setShadowVisibility(false);
@@ -137,6 +142,14 @@ class TabListRecyclerView
         }
     }
 
+    interface SelectedPage {
+        int position();
+    }
+
+    private @Nullable SelectedPage mSelectedPage;
+    private boolean mAlignOnOpen;
+    private int mRequestedPage = NO_POSITION;
+    private final Runnable mAlignPage = this::alignSelectedPage;
     private final int mResourceId;
     private ValueAnimator mFadeInAnimator;
     private ValueAnimator mFadeOutAnimator;
@@ -170,6 +183,79 @@ class TabListRecyclerView
         mListener = listener;
     }
 
+    void setHorizontalPages(SelectedPage selectedPage) {
+        mSelectedPage = selectedPage;
+        mAlignOnOpen = true;
+    }
+
+    private void endPageAlignment() {
+        if (!mAlignOnOpen) return;
+        mAlignOnOpen = false;
+        removeCallbacks(mAlignPage);
+    }
+
+    private void schedulePageAlignment() {
+        if (!mAlignOnOpen) return;
+        removeCallbacks(mAlignPage);
+        postOnAnimation(mAlignPage);
+    }
+
+    // Only the horizontal overview has a page provider. Keep its opening position
+    // through adapter updates and focus restoration. Input always takes precedence.
+    private void alignSelectedPage() {
+        if (!mAlignOnOpen || mSelectedPage == null || !isShown() || getWidth() == 0
+                || getScrollState() != SCROLL_STATE_IDLE) {
+            return;
+        }
+        GridLayoutManager manager = (GridLayoutManager) getLayoutManager();
+        if (manager == null || isComputingLayout()) return;
+        for (int i = 0; i < getChildCount(); ++i) {
+            View card = getChildAt(i);
+            if (!card.isSelected() || getChildAdapterPosition(card) == NO_POSITION) continue;
+            int dx = (card.getLeft() + card.getRight() - getWidth()) / 2;
+            if (dx != 0) scrollBy(dx, 0);
+            mRequestedPage = NO_POSITION;
+            return;
+        }
+        // A distant page may not have been bound yet. Lay it out first and use
+        // the selected child's measured bounds on the following pass.
+        int page = mSelectedPage.position();
+        if (page >= 0 && page != mRequestedPage && page < manager.getItemCount()) {
+            mRequestedPage = page;
+            manager.scrollToPositionWithOffset(page, 0);
+        }
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        schedulePageAlignment();
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == View.VISIBLE && mAlignOnOpen) schedulePageAlignment();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) endPageAlignment();
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) endPageAlignment();
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        endPageAlignment();
+        return super.dispatchKeyEvent(event);
+    }
+
     void prepareTabSwitcherView() {
         endAllAnimations();
 
@@ -194,6 +280,12 @@ class TabListRecyclerView
 
         setAlpha(0);
         setVisibility(View.VISIBLE);
+        mAlignOnOpen = mSelectedPage != null;
+        mRequestedPage = NO_POSITION;
+        if (mAlignOnOpen) {
+            alignSelectedPage();
+            schedulePageAlignment();
+        }
         mFadeInAnimator = ObjectAnimator.ofFloat(this, View.ALPHA, 1);
         mFadeInAnimator.setInterpolator(BakedBezierInterpolator.FADE_IN_CURVE);
         mFadeInAnimator.setDuration(duration);
@@ -203,6 +295,7 @@ class TabListRecyclerView
             public void onAnimationEnd(Animator animation) {
                 mFadeInAnimator = null;
                 mListener.finishedShowing();
+                schedulePageAlignment();
                 // Restore the original value.
                 // TODO(crbug.com/1315676): Remove the null check after decoupling Start surface
                 // layout and grid tab switcher layout.
@@ -409,6 +502,7 @@ class TabListRecyclerView
 
     @Override
     protected void onDetachedFromWindow() {
+        endPageAlignment();
         super.onDetachedFromWindow();
 
         if (mShadowImageView != null) {
@@ -427,6 +521,7 @@ class TabListRecyclerView
      * @param animate Whether the visibility change should be animated.
      */
     void startHiding(boolean animate) {
+        endPageAlignment();
         endAllAnimations();
 
         registerDynamicView();
