@@ -454,4 +454,6 @@ if [[ ${CHECK_SETTINGS:-false} != true && ${BROWSER_VIA_MENU:-false} != true ]];
   [[ "$(browser_pid overview_closed)" == "$initial_pid" ]]
   grep -Fq 'id/url_bar' "$out/overview_closed.xml"
   echo "Default tab switcher open and close passed"
+  CHECK_TAB_STYLES=true python3 ci/test-toolbar.py
+  check_app
 fi

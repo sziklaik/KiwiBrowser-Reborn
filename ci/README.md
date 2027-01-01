@@ -51,7 +51,9 @@ Neither normal launch uses test flags. Test switches are never packaged.
 By default the offline check types the URL and presses Enter. Add `[menu]`
 alongside `[browser]` to use the Extensions item of the app menu.
 With no additional options, `[browser]` also opens and closes the default
-tab switcher. The `[browser] [menu]` combination loads a permission-free
+tab switcher. It checks all six phone layouts with two different tabs,
+swipes between the horizontal cards, and restarts with a bottom address bar.
+The `[browser] [menu]` combination loads a permission-free
 Manifest V3 ZIP through Android's file picker and opens its popup from
 the Extensions shortcut. The test creates this ZIP on the runner.
 

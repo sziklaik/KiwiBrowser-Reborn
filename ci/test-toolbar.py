@@ -346,35 +346,97 @@ def save_fields(editor, values, prefix):
     return tap(editor, "button1", prefix + "-saved")
 
 
-def check_desktop(tree):
-    settings = open_settings(tree, "tab-settings")
-    tab_options = tap(
-        scroll_to(settings, "Tab switcher", "tab-choices"), "Tab switcher", "switchers"
-    )
-    desktop = "Desktop (like on a computer)"
-    tab_options = scroll_to(tab_options, desktop, "switchers-more")
-    prompt = tap(tab_options, desktop, "desktop-selected")
-    tap(prompt, "button2", "desktop-later")
+def restart_browser(name):
     # Restart the disposable AVD's test browser while retaining the settings.
     shell("am", "force-stop", PACKAGE)
     subprocess.run(
-        [
-            "adb",
-            "shell",
-            "am",
-            "start",
-            "-W",
-            "-a",
-            "android.intent.action.MAIN",
-            "-c",
-            "android.intent.category.LAUNCHER",
-            "-p",
-            PACKAGE,
-        ],
-        timeout=60,
-        check=True,
+        ["adb", "shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+         "-c", "android.intent.category.LAUNCHER", "-p", PACKAGE],
+        timeout=60, check=True,
     )
-    tablet = snapshot("desktop-restart", 18)
+    return snapshot(name + "-restart", 18)
+
+
+def switch_layout(tree, title, name):
+    settings = open_settings(tree, name + "-settings")
+    key = "Tab switcher"
+    choices = tap(scroll_to(settings, key, name + "-scroll"), key, name + "-choices")
+    prompt = tap(scroll_to(choices, title, name + "-more"), title, name + "-selected")
+    tap(prompt, "button2", name + "-later")
+    return restart_browser(name)
+
+
+def tab_labels(tree):
+    view = find(tree, "tab_list_view")
+    if view is None:
+        raise AssertionError("Missing tab overview")
+    return " ".join(
+        text for node in view.iter("node")
+        for text in (node.get("text"), node.get("content-desc")) if text
+    ).lower()
+
+
+def check_tab_styles():
+    require_offline_emulator()
+    page = snapshot("tabs-start")
+    tap(page, "url_bar", "tabs-address")
+    shell("input", "text", "chrome://version/")
+    shell("input", "keyevent", "KEYCODE_ENTER")
+    version = snapshot("tabs-version", 6)
+    if "version" not in find(version, "url_bar").get("text", ""):
+        raise AssertionError("Missing version tab")
+    menu = tap(version, "menu_button", "tabs-menu")
+    page = tap(scroll_to(menu, "Extensions", "tabs-scroll"), "Extensions", "tabs-other", 10)
+    for title, name in (
+        ("Default", "default"),
+        ("Original (vertical, same as old Chromium)", "original"),
+        ("Vertical (supports tab groups)", "vertical"),
+        ("Grid (supports tab groups)", "grid"),
+        ("List", "list"),
+        ("Horizontal (same as old Chromium)", "horizontal"),
+    ):
+        if name != "default":
+            page = switch_layout(page, title, name)
+        overview = tap(page, "tab_switcher_button", "overview-" + name, 5)
+        labels = tab_labels(overview)
+        if "extensions" not in labels:
+            raise AssertionError(f"{name} lost the active tab: {labels}")
+        if name == "list":
+            bounds(overview, "end_button")
+        elif name == "horizontal":
+            # Swiping right moves to the previous tab and must not dismiss it.
+            shell("input", "swipe", 195, 660, 955, 660, 380)
+            previous = snapshot("horizontal-previous", 3)
+            if "version" not in tab_labels(previous):
+                raise AssertionError("Could not swipe to the previous tab")
+            shell("input", "swipe", 925, 660, 140, 660, 380)
+            if "extensions" not in tab_labels(snapshot("horizontal-next", 3)):
+                raise AssertionError("Could not swipe back to the active tab")
+        else:
+            titles = [
+                list(map(int, re.findall(r"\d+", node.get("bounds"))))
+                for node in overview.iter("node")
+                if node.get("resource-id", "").endswith("/tab_title")
+            ]
+            if len(titles) != 2 or (titles[0][1] == titles[1][1]) != (name == "grid"):
+                raise AssertionError(f"Unexpected {name} card positions: {titles}")
+        page = back(name + "-closed")
+        bounds(page, "url_bar")
+        print(f"Tab layout {name} passed", flush=True)
+
+    settings = open_settings(page, "bottom-settings")
+    toolbar = tap(scroll_to(settings, "Toolbar", "bottom-scroll"), "Toolbar", "bottom")
+    prompt = tap(toolbar, "Bottom toolbar", "bottom-prompt")
+    tap(prompt, "button2", "bottom-later")
+    page = restart_browser("bottom")
+    if bounds(page, "url_bar")[1] < 1600:
+        raise AssertionError("Address bar did not move to the bottom on the Pixel 5")
+    bounds(page, "tab_switcher_button")
+    print("Bottom address bar survived a cold restart", flush=True)
+
+
+def check_desktop(tree):
+    tablet = switch_layout(tree, "Desktop (like on a computer)", "desktop")
     bounds(tablet, "url_bar")
     bounds(tablet, "menu_button")
     _, container_top, _, container_bottom = bounds(tablet, "control_container")
@@ -603,7 +665,9 @@ def main():
 
 
 if __name__ == "__main__":
-    if os.environ.get("CHECK_EXTENSION_ZIP") == "true":
+    if os.environ.get("CHECK_TAB_STYLES") == "true":
+        check_tab_styles()
+    elif os.environ.get("CHECK_EXTENSION_ZIP") == "true":
         check_extension_zip()
     elif os.environ.get("CHECK_TILE") == "true":
         check_site_tile()
