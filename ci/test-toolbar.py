@@ -661,6 +661,7 @@ def check_extension_zip():
     # The native menu is populated from enabled extensions for this exact tab.
     # A disabled item on the WebUI management page cannot satisfy this check.
     bounds(actions, name)
+    bounds(actions, "Manage extensions")
     print("Local MV3 ZIP installed from Android's document picker", flush=True)
     popup = tap(actions, name, "zip-popup", 10)
     wait_for_web_node(popup, "Local action opened", "popup")
