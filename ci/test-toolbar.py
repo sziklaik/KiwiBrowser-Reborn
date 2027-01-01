@@ -586,12 +586,11 @@ def check_extension_zip():
         ):
             raise AssertionError("Unexpected extension page geometry")
         shell("input", "tap", 636, 590)
-    # Generic Android pickers can offer capture sources. The archive test
-    # never grants microphone or camera permissions on the disposable AVD.
-    for step in range(3):
-        dialog = snapshot(f"picker-{step}", 4, PICKERS + PERMISSIONS)
-        if not deny_permission(dialog):
-            break
+    # A ZIP must open DocumentsUI without requesting camera or microphone access.
+    dialog = snapshot("archive-picker", 5, PICKERS + PERMISSIONS)
+    if any(n.get("package") in PERMISSIONS for n in dialog.iter("node")):
+        raise AssertionError("Unexpected permission request during archive selection")
+    print("Document picker opened without a capture permission request", flush=True)
     choose_zip(dialog, filename)
     installed = snapshot("installed", 12)
 

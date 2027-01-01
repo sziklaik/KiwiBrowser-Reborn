@@ -55,7 +55,8 @@ tab switcher. It checks all six phone layouts with two different tabs,
 swipes between the horizontal cards, and restarts with a bottom address bar.
 The `[browser] [menu]` combination loads a permission-free
 Manifest V3 ZIP through Android's file picker and opens its popup from
-the Extensions shortcut. The test creates this ZIP on the runner.
+the Extensions shortcut. The test creates this ZIP on the runner. It fails
+if the browser requests a capture permission before opening the picker.
 
 Use `[browser] [settings]` to repeat opening and dismissing the overflow
 menu and navigating to Settings on the new tab and Extensions pages.
