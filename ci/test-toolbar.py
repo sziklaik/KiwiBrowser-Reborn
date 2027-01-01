@@ -346,6 +346,17 @@ def check_page_actions():
     check_desktop(direct)
 
 
+def wait_for_web_node(tree, label, name):
+    # Chromium populates the WebView accessibility tree asynchronously.
+    # A dump can return a complete toolbar with an empty document subtree.
+    for attempt in range(4):
+        if find(tree, label) is not None:
+            return tree
+        tree = snapshot(f"{name}-document-{attempt}", 2)
+    bounds(tree, label)
+    return tree
+
+
 def picker_target(tree, *labels):
     for node in tree.iter("node"):
         if node.get("package") not in PICKERS:
@@ -394,12 +405,13 @@ def check_extension_zip():
         adb("push", path, remote)
     shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
           "-d", "file://" + remote)
-    page = snapshot("extensions")
+    page = wait_for_web_node(snapshot("extensions"), "devMode", "extensions")
     dev = tap(page, "devMode", "developer", 4)
+    dev = wait_for_web_node(dev, "loadUnpacked", "developer")
     left, top, right, bottom = bounds(dev, "loadUnpacked")
     shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
     choose_zip(snapshot("picker", 5, PICKERS), filename)
-    installed = snapshot("installed", 12)
+    installed = wait_for_web_node(snapshot("installed", 12), name, "installed")
     bounds(installed, name)
     print("Local MV3 ZIP installed from Android's document picker", flush=True)
 
@@ -412,7 +424,7 @@ def check_extension_zip():
     verify_shortcut(browser, "Extensions")
     actions = tap(browser, "optional_toolbar_button", "zip-actions", 3)
     popup = tap(actions, name, "zip-popup", 10)
-    bounds(popup, "Local action opened")
+    wait_for_web_node(popup, "Local action opened", "popup")
     print("Local extension launched from the toolbar shortcut", flush=True)
 
 
