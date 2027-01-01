@@ -407,9 +407,16 @@ def check_extension_zip():
           "-d", "file://" + remote)
     page = wait_for_web_node(snapshot("extensions"), "devMode", "extensions")
     dev = tap(page, "devMode", "developer", 4)
-    dev = wait_for_web_node(dev, "loadUnpacked", "developer")
-    left, top, right, bottom = bounds(dev, "loadUnpacked")
-    shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
+    if find(dev, "loadUnpacked") is not None:
+        left, top, right, bottom = bounds(dev, "loadUnpacked")
+        shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
+    else:
+        # Some ARM bridge builds drop the WebView's children after a DOM
+        # update. Use the measured button center only on this Pixel 5 AVD.
+        if (bounds(dev, "Extensions") != (0, 348, 1080, 2277)
+                or find(dev, "url_bar").get("text", "").rstrip("/") != "chrome://extensions"):
+            raise AssertionError("Unexpected extension page geometry")
+        shell("input", "tap", 636, 590)
     choose_zip(snapshot("picker", 5, PICKERS), filename)
     installed = wait_for_web_node(snapshot("installed", 12), name, "installed")
     bounds(installed, name)

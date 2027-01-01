@@ -193,6 +193,11 @@ adb shell svc data disable
 # Chromium starts using them. Android kills dependent apps on provider exit.
 sleep 16
 printf '%s\n' '_ --disable-fre --single-process --disable-background-networking --proxy-server=127.0.0.1:9 --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"' > "$out/browser-flags.txt"
+if [[ ${CHECK_TWO_FINGER_NAV:-false} != true ]]; then
+  # The extension controls are rendered inside WebUI. Keep their accessibility
+  # nodes available between individual uiautomator dumps on this offline pass.
+  sed -i 's/$/ --force-renderer-accessibility/' "$out/browser-flags.txt"
+fi
 if [[ ${CHECK_TWO_FINGER_NAV:-false} == true ]]; then
   # The failure requires reusing the input stream across a document change.
   # A fresh render widget would not have the ongoing touch sequence.
