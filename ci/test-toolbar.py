@@ -713,7 +713,12 @@ def main():
         privacy = tap(disabled, title, title.split()[0] + "-on")
         if not checked(privacy, title):
             raise AssertionError(f"Could not re-enable {title}")
-    back("back-to-main")
+    settings = back("back-to-main")
+    settings = scroll_to(settings, "Toolbar", "dark-appearance")
+    controls = tap(settings, "Toolbar", "controls-dark")
+    if not checked(controls, "Tab switcher long click menu"):
+        raise AssertionError("Theme change lost the tab switcher long-press setting")
+    back("dark-main")
     browser = back("dark-browser")
     verify_shortcut(browser, "Extensions")
     check_surface(browser, "toolbar", True, 0.12)
