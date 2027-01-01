@@ -13,6 +13,10 @@ from pathlib import Path
 
 OUT = Path("startup-results")
 PACKAGE = "com.kiwibrowser.reborn"
+PERMISSIONS = (
+    "com.google.android.permissioncontroller",
+    "com.android.permissioncontroller",
+)
 PICKERS = ("com.google.android.documentsui", "com.android.documentsui")
 
 
@@ -211,9 +215,28 @@ def require_offline_emulator():
         raise RuntimeError("Expected the offline browser test")
 
 
+def deny_permission(tree):
+    for node in tree.iter("node"):
+        if node.get("package") in PERMISSIONS and node.get("resource-id", "").endswith(
+            "/permission_deny_button"
+        ):
+            left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+            shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
+            return True
+    return False
+
+
 def open_settings(tree, name):
     menu = tap(tree, "menu_button", name + "-menu")
-    return tap(scroll_to(menu, "Settings", name + "-more"), "Settings", name, 5)
+    left, top, right, bottom = bounds(scroll_to(menu, "Settings", name + "-more"), "Settings")
+    shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
+    settings = snapshot(name, 5, (PACKAGE,) + PERMISSIONS)
+    # Android 13+ can repeat the notification question on the first new activity.
+    if any("send you notifications" in n.get("text", "") for n in settings.iter("node")):
+        if not deny_permission(settings):
+            raise AssertionError("Missing notification denial button")
+        return snapshot(name + "-resumed", 3)
+    return settings
 
 
 def checked(tree, title):
@@ -500,25 +523,10 @@ def check_extension_zip():
         shell("input", "tap", 636, 590)
     # Generic Android pickers can offer capture sources. The archive test
     # never grants microphone or camera permissions on the disposable AVD.
-    permissions = (
-        "com.google.android.permissioncontroller",
-        "com.android.permissioncontroller",
-    )
     for step in range(3):
-        dialog = snapshot(f"picker-{step}", 4, PICKERS + permissions)
-        deny = next(
-            (
-                node
-                for node in dialog.iter("node")
-                if node.get("package") in permissions
-                and node.get("resource-id", "").endswith("/permission_deny_button")
-            ),
-            None,
-        )
-        if deny is None:
+        dialog = snapshot(f"picker-{step}", 4, PICKERS + PERMISSIONS)
+        if not deny_permission(dialog):
             break
-        left, top, right, bottom = map(int, re.findall(r"\d+", deny.get("bounds")))
-        shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
     choose_zip(dialog, filename)
     installed = snapshot("installed", 12)
 
