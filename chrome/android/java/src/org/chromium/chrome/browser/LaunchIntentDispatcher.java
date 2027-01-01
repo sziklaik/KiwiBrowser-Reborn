@@ -15,6 +15,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.text.TextUtils;
 
 import androidx.annotation.IntDef;
 import androidx.annotation.Nullable;
@@ -56,6 +57,8 @@ import org.chromium.ui.widget.Toast;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Dispatches incoming intents to the appropriate activity based on the current configuration and
@@ -91,7 +94,44 @@ public class LaunchIntentDispatcher implements IntentHandler.IntentHandlerDelega
      * @return action to take
      */
     public static @Action int dispatch(Activity currentActivity, Intent intent) {
+        if (intent != null && Intent.ACTION_SEND.equals(intent.getAction())) {
+            Uri link = getSharedWebLink(intent);
+            if (link == null) return Action.FINISH_ACTIVITY;
+            // Treat a share as an ordinary external navigation. Do not copy the sender's
+            // data, ClipData, custom tab parameters or permission grants.
+            intent = new Intent(Intent.ACTION_VIEW, link).setComponent(intent.getComponent());
+        }
         return new LaunchIntentDispatcher(currentActivity, intent).dispatch();
+    }
+
+    private static @Nullable Uri getSharedWebLink(Intent intent) {
+        if (!"text/plain".equalsIgnoreCase(intent.getType())) return null;
+        CharSequence text;
+        try {
+            text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        } catch (RuntimeException e) {
+            // The extras came from another application and may not be readable.
+            return null;
+        }
+        if (text == null) return null;
+
+        // Kiwi uses the last HTTPS link, falling back to the last HTTP link. A URL may
+        // follow a shared title on the same line. Keep nested query URLs intact.
+        Matcher links = Pattern.compile("(?i)\\bhttps?://[^\\s\\p{Z}<>\"\\p{Cntrl}]+").matcher(text);
+        Uri result = null;
+        while (links.find()) {
+            String url = links.group();
+            int end = url.length();
+            while (end > 0 && ".,;!'".indexOf(url.charAt(end - 1)) >= 0) --end;
+            if (end > 0 && url.charAt(end - 1) == ')' && url.indexOf('(') < 0) --end;
+            Uri candidate = Uri.parse(url.substring(0, end)).normalizeScheme();
+            if (TextUtils.isEmpty(candidate.getHost()) || candidate.getUserInfo() != null) continue;
+            if (result == null || !"https".equals(result.getScheme())
+                    || "https".equals(candidate.getScheme())) {
+                result = candidate;
+            }
+        }
+        return result;
     }
 
     /**

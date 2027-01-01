@@ -81,6 +81,12 @@ pointer down. Neither the fixture nor the UI driver is part of the browser.
 
 ## Kiwi UI and page behavior
 
+To open a shared web link, select Kiwi in Android's share sheet for plain text.
+With several links, Kiwi opens the last HTTPS link or the last HTTP link if
+none uses HTTPS. Text without a web link is ignored. The offline test with
+`[browser] [site]` checks this route using Android's intent resolver after
+the bottom toolbar test.
+
 Settings has separate **Toolbar** and **Toolbar shortcut** screens. The latter
 selects a built-in action or a named script. Only an explicit tap runs a
 script on the visible HTTP(S) page. The script can change that page's DOM,

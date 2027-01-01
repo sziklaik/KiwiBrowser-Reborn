@@ -252,7 +252,7 @@ public class TabSwitcherCoordinator
                 public void startedShowing() {
                     if (mMode == TabListMode.GRID) {
                         sIsGridTabSwitcherShowing = true;
-                        mTabListCoordinator.positionHorizontalTab(mTabModelSelector.getCurrentTabId());
+                        mTabListCoordinator.positionHorizontalTab();
                     }
                 }
 
@@ -261,7 +261,10 @@ public class TabSwitcherCoordinator
 
                 @Override
                 public void startedHiding() {
-                    if (mMode == TabListMode.GRID) sIsGridTabSwitcherShowing = false;
+                    if (mMode == TabListMode.GRID) {
+                        mTabListCoordinator.cancelPageAlignment();
+                        sIsGridTabSwitcherShowing = false;
+                    }
                 }
 
                 @Override
@@ -276,20 +279,7 @@ public class TabSwitcherCoordinator
 
                     @Override
                     public void finishedShowing() {
-                        if (!mTabModelSelector.isTabStateInitialized()) return;
-
-                        int selectedIndex = mTabModelSelector.getTabModelFilterProvider()
-                                                    .getCurrentTabModelFilter()
-                                                    .index();
-                        ViewHolder selectedViewHolder =
-                                mTabListCoordinator.getContainerView()
-                                        .findViewHolderForAdapterPosition(selectedIndex);
-
-                        if (selectedViewHolder == null) return;
-
-                        View focusView = selectedViewHolder.itemView;
-                        focusView.requestFocus();
-                        focusView.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED);
+                        TabSwitcherCoordinator.this.requestFocusOnCurrentTab();
                     }
 
                     @Override

@@ -399,6 +399,19 @@ HTML
       python3 ci/test-toolbar.py
     else
       CHECK_BOTTOM=true python3 ci/test-toolbar.py
+      # Use the platform resolver (no explicit component) and a real plain-text share.
+      # The selected link must come from EXTRA_TEXT rather than any earlier URL.
+      printf '%s\n' '<!doctype html><h1>Shared web address</h1>' > "$fixture/shared.html"
+      timeout 45 adb shell am start -W -a android.intent.action.SEND -t text/plain \
+          -p "$package" --es android.intent.extra.TEXT \
+          "'Read http://127.0.0.1:18791/earlier.html then http://127.0.0.1:18791/shared.html today'"
+      sleep 8
+      snapshot shared
+      check_app
+      grep -q 'GET /shared.html HTTP/.* 200' "$out/fixture.log"
+      if grep -q 'GET /earlier.html ' "$out/fixture.log"; then exit 1; fi
+      grep -q '127.0.0.1:18791/shared.html' "$out/shared.xml"
+      echo "Opened the last link from a plain-text Android share"
     fi
     check_app
   fi

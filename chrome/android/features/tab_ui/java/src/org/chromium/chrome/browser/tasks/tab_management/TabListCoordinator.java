@@ -78,6 +78,7 @@ public class TabListCoordinator
     private final TabListMediator mMediator;
     private final TabListRecyclerView mRecyclerView;
     private @Nullable PagerSnapHelper mHorizontalSnapHelper;
+    private @Nullable ViewTreeObserver.OnPreDrawListener mPageAlignment;
     private final SimpleRecyclerViewAdapter mAdapter;
     private final @TabListMode int mMode;
     private final Rect mThumbnailLocationOfCurrentTab = new Rect();
@@ -276,6 +277,15 @@ public class TabListCoordinator
                     int edge = Math.round(24 * context.getResources().getDisplayMetrics().density);
                     mRecyclerView.setPaddingRelative(edge, mRecyclerView.getPaddingTop(), edge,
                             mRecyclerView.getPaddingBottom());
+                    // Tab selection is restored by the tab model. Restoring a second, independent
+                    // RecyclerView position here can scroll back to the previously viewed page.
+                    mRecyclerView.setSaveEnabled(false);
+                    mRecyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+                        @Override
+                        public void onScrollStateChanged(RecyclerView view, int state) {
+                            if (state == RecyclerView.SCROLL_STATE_DRAGGING) cancelPageAlignment();
+                        }
+                    });
                     mHorizontalSnapHelper = new PagerSnapHelper();
                     mHorizontalSnapHelper.attachToRecyclerView(mRecyclerView);
                 } else if (overview && TabUiFeatureUtilities.usesStackedCards(style)) {
@@ -417,7 +427,13 @@ public class TabListCoordinator
      */
     boolean resetWithListOfTabs(
             @Nullable List<PseudoTab> tabs, boolean quickMode, boolean mruMode) {
-        return mMediator.resetWithListOfTabs(tabs, quickMode, mruMode);
+        boolean quick = mMediator.resetWithListOfTabs(tabs, quickMode, mruMode);
+        if (tabs == null) {
+            cancelPageAlignment();
+        } else if (mHorizontalSnapHelper != null && !mRecyclerView.isShown()) {
+            positionHorizontalTab();
+        }
+        return quick;
     }
 
     boolean resetWithListOfTabs(@Nullable List<Tab> tabs) {
@@ -432,38 +448,67 @@ public class TabListCoordinator
         mMediator.softCleanup();
     }
 
-    /** Restore the selected page of the horizontal switcher on every open. */
-    void positionHorizontalTab(int tabId) {
-        PagerSnapHelper snap = mHorizontalSnapHelper;
-        if (snap == null || tabId == Tab.INVALID_TAB_ID) return;
-        LinearLayoutManager manager = (LinearLayoutManager) mRecyclerView.getLayoutManager();
-        int index = indexOfTab(tabId);
-        if (index != RecyclerView.NO_POSITION) manager.scrollToPositionWithOffset(index, 0);
+    void cancelPageAlignment() {
+        if (mPageAlignment == null) return;
+        mRecyclerView.getViewTreeObserver().removeOnPreDrawListener(mPageAlignment);
+        mPageAlignment = null;
+    }
 
-        // A restored RecyclerView can apply its saved offset after the initial scroll request.
-        // Resolve the tab ID again once cards are laid out, before the first visible frame.
-        // Remove the listener first so it never snaps back during a user's swipe.
-        mRecyclerView.getViewTreeObserver().addOnPreDrawListener(
-                new ViewTreeObserver.OnPreDrawListener() {
-                    @Override
-                    public boolean onPreDraw() {
-                        mRecyclerView.getViewTreeObserver().removeOnPreDrawListener(this);
-                        if (!mRecyclerView.isShown()
-                                || mRecyclerView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) {
-                            return true;
-                        }
-                        int position = indexOfTab(tabId);
-                        if (position == RecyclerView.NO_POSITION) return true;
-                        View card = manager.findViewByPosition(position);
-                        if (card == null) {
-                            manager.scrollToPositionWithOffset(position, 0);
-                            return false;
-                        }
-                        int[] delta = snap.calculateDistanceToFinalSnap(manager, card);
-                        if (delta != null && delta[0] != 0) mRecyclerView.scrollBy(delta[0], 0);
-                        return true;
+    private int selectedPage() {
+        // Use the adapter index, including any non-tab cards. Selection can change during
+        // restoration after the visibility callback, so never cache an early tab ID.
+        for (int i = 0; i < mModel.size(); i++) {
+            if (mModel.get(i).type == UiType.CLOSABLE
+                    && mModel.get(i).model.get(TabProperties.IS_SELECTED)) {
+                return i;
+            }
+        }
+        return indexOfTab(mMediator.selectedTabId());
+    }
+
+    /** Keep the selected page aligned through the hidden and visible layout passes. */
+    void positionHorizontalTab() {
+        PagerSnapHelper snap = mHorizontalSnapHelper;
+        if (snap == null || mRecyclerView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) {
+            return;
+        }
+        cancelPageAlignment();
+        LinearLayoutManager manager = (LinearLayoutManager) mRecyclerView.getLayoutManager();
+        int index = selectedPage();
+        if (index >= 0) manager.scrollToPositionWithOffset(index, 0);
+        mPageAlignment = new ViewTreeObserver.OnPreDrawListener() {
+            private int mLayoutRequests;
+
+            @Override
+            public boolean onPreDraw() {
+                if (!mRecyclerView.isShown() || mRecyclerView.getWidth() == 0
+                        || mRecyclerView.hasPendingAdapterUpdates()) {
+                    return true;
+                }
+                int position = selectedPage();
+                if (position < 0) return true;
+                View card = manager.findViewByPosition(position);
+                if (card == null) {
+                    // The initial layout can run before the restored tab is attached. Request
+                    // its page, but never block drawing if the adapter is being replaced.
+                    if (++mLayoutRequests <= 2) {
+                        manager.scrollToPositionWithOffset(position, 0);
+                    } else {
+                        cancelPageAlignment();
                     }
-                });
+                    return true;
+                }
+                int[] distance = snap.calculateDistanceToFinalSnap(manager, card);
+                if (distance != null && distance[0] != 0) {
+                    mRecyclerView.scrollBy(distance[0], 0);
+                } else if (mRecyclerView.getAlpha() == 1f && !mRecyclerView.isLayoutRequested()) {
+                    cancelPageAlignment();
+                }
+                return true;
+            }
+        };
+        mRecyclerView.getViewTreeObserver().addOnPreDrawListener(mPageAlignment);
+        mRecyclerView.invalidate();
     }
 
     void prepareTabSwitcherView() {
@@ -488,6 +533,7 @@ public class TabListCoordinator
     }
 
     void postHiding() {
+        cancelPageAlignment();
         if (mGlobalLayoutListener != null) {
             mRecyclerView.getViewTreeObserver().removeOnGlobalLayoutListener(mGlobalLayoutListener);
         }
@@ -504,6 +550,7 @@ public class TabListCoordinator
      */
     @Override
     public void onDestroy() {
+        cancelPageAlignment();
         mMediator.destroy();
         if (mGlobalLayoutListener != null) {
             mRecyclerView.getViewTreeObserver().removeOnGlobalLayoutListener(mGlobalLayoutListener);
