@@ -496,6 +496,8 @@ def check_desktop(tree):
     bounds(tablet, "url_bar")
     bounds(tablet, "menu_button")
     verify_shortcut(tablet, "Custom action")
+    if "/article.html" not in find(tablet, "url_bar").get("text", ""):
+        raise AssertionError("Desktop mode lost the page selected before relaunch")
     _, container_top, _, container_bottom = bounds(tablet, "control_container")
     _, top, _, bottom = bounds(tablet, "toolbar")
     if top - container_top < 60 or container_bottom - container_top < 1.4 * (
