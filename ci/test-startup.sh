@@ -428,4 +428,7 @@ if [[ ${CHECK_SETTINGS:-false} == true ]]; then
   test_settings extensions
   python3 ci/test-toolbar.py
   check_app
+elif [[ ${BROWSER_VIA_MENU:-false} == true ]]; then
+  CHECK_EXTENSION_ZIP=true python3 ci/test-toolbar.py
+  check_app
 fi

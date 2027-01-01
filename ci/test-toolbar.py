@@ -1,15 +1,19 @@
 """Exercise the phone toolbar on the offline Pixel 5 used by test-startup.sh."""
 
+import json
 import os
 import re
 import struct
 import subprocess
+import tempfile
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 OUT = Path("startup-results")
 PACKAGE = "com.kiwibrowser.reborn"
+PICKERS = ("com.google.android.documentsui", "com.android.documentsui")
 
 
 def adb(*args):
@@ -20,7 +24,7 @@ def shell(*args):
     return adb("shell", *args).decode().strip()
 
 
-def snapshot(name, delay=1.5):
+def snapshot(name, delay=1.5, packages=(PACKAGE,)):
     time.sleep(delay)
     dest = OUT / f"toolbar-{name}"
     dest.with_suffix(".png").write_bytes(adb("exec-out", "screencap", "-p"))
@@ -33,13 +37,13 @@ def snapshot(name, delay=1.5):
             xml = adb("exec-out", "cat", remote)
             tree = ET.fromstring(xml)
             dest.with_suffix(".xml").write_bytes(xml)
-            if any(n.get("package") == PACKAGE for n in tree.iter("node")):
+            if any(n.get("package") in packages for n in tree.iter("node")):
                 return tree
         except (ET.ParseError, subprocess.SubprocessError):
             if attempt == 2:
                 raise
         time.sleep(2)
-    raise RuntimeError(f"No browser window after {name}")
+    raise RuntimeError(f"Missing {packages} window after {name}")
 
 
 def find(tree, label):
@@ -47,7 +51,7 @@ def find(tree, label):
         if node.get("package") != PACKAGE:
             continue
         rid = node.get("resource-id", "")
-        if rid.endswith("/" + label) or label in (
+        if rid == label or rid.endswith("/" + label) or label in (
             node.get("text"),
             node.get("content-desc"),
         ):
@@ -342,6 +346,76 @@ def check_page_actions():
     check_desktop(direct)
 
 
+def picker_target(tree, *labels):
+    for node in tree.iter("node"):
+        if node.get("package") not in PICKERS:
+            continue
+        if node.get("text") in labels or node.get("content-desc") in labels:
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+            if x1 < x2 and y1 < y2:
+                return (x1 + x2) // 2, (y1 + y2) // 2
+    return None
+
+
+def choose_zip(picker, filename):
+    # A new emulator can show either Recents or the Downloads folder.
+    point = picker_target(picker, filename)
+    if point is None:
+        roots = picker_target(picker, "Show roots", "Show navigation drawer")
+        if roots is None:
+            raise AssertionError("Missing document picker navigation")
+        shell("input", "tap", *roots)
+        drawer = snapshot("roots", 2, PICKERS)
+        downloads = picker_target(drawer, "Downloads")
+        if downloads is None:
+            raise AssertionError("Missing Downloads in picker")
+        shell("input", "tap", *downloads)
+        picker = snapshot("downloads", 3, PICKERS)
+        point = picker_target(picker, filename)
+    if point is None:
+        raise AssertionError("Missing test ZIP in picker")
+    shell("input", "tap", *point)
+
+
+def check_extension_zip():
+    require_offline_emulator()
+    name = "Kiwi Fixture"
+    filename = "fixture.zip"
+    remote = "/sdcard/Download/" + filename
+    # Build a local MV3 extension with no host or API permissions.
+    with tempfile.TemporaryDirectory() as work:
+        path = Path(work) / filename
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("manifest.json", json.dumps({
+                "name": name, "manifest_version": 3, "version": "1.0",
+                "action": {"default_popup": "popup.html"},
+            }))
+            archive.writestr("popup.html", "<!doctype html><p>Local action opened</p>")
+        adb("push", path, remote)
+    shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+          "-d", "file://" + remote)
+    page = snapshot("extensions")
+    dev = tap(page, "devMode", "developer", 4)
+    left, top, right, bottom = bounds(dev, "loadUnpacked")
+    shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
+    choose_zip(snapshot("picker", 5, PICKERS), filename)
+    installed = snapshot("installed", 12)
+    bounds(installed, name)
+    print("Local MV3 ZIP installed from Android's document picker", flush=True)
+
+    settings = open_settings(installed, "extension-settings")
+    label = "Toolbar shortcut"
+    options = tap(scroll_to(settings, label, "zip-scroll"), label, "zip-choices")
+    tap(scroll_to(options, "Extensions", "zip-more"), "Extensions", "zip-selected")
+    back("zip-settings")
+    browser = back("zip-return")
+    verify_shortcut(browser, "Extensions")
+    actions = tap(browser, "optional_toolbar_button", "zip-actions", 3)
+    popup = tap(actions, name, "zip-popup", 10)
+    bounds(popup, "Local action opened")
+    print("Local extension launched from the toolbar shortcut", flush=True)
+
+
 def main():
     require_offline_emulator()
     settings = open_settings(snapshot("start"), "settings")
@@ -400,7 +474,9 @@ def main():
 
 
 if __name__ == "__main__":
-    if os.environ.get("CHECK_TILE") == "true":
+    if os.environ.get("CHECK_EXTENSION_ZIP") == "true":
+        check_extension_zip()
+    elif os.environ.get("CHECK_TILE") == "true":
         check_site_tile()
     elif os.environ.get("CHECK_SITE_MENU") == "true":
         check_page_actions()
