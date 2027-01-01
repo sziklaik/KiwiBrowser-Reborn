@@ -51,9 +51,14 @@ def find(tree, label):
         if node.get("package") != PACKAGE:
             continue
         rid = node.get("resource-id", "")
-        if rid == label or rid.endswith("/" + label) or label in (
-            node.get("text"),
-            node.get("content-desc"),
+        if (
+            rid == label
+            or rid.endswith("/" + label)
+            or label
+            in (
+                node.get("text"),
+                node.get("content-desc"),
+            )
         ):
             # Settings categories can repeat a preference title.
             if label == "Privacy and security" and rid != "android:id/title":
@@ -242,7 +247,9 @@ def check_shortcuts(settings):
         options = scroll_to(options, title, "choices-more")
     tap(options, "Extensions", "selected")
     settings = back("settings-shortcut")
-    access = tap(scroll_to(settings, "Accessibility", "access"), "Accessibility", "access")
+    access = tap(
+        scroll_to(settings, "Accessibility", "access"), "Accessibility", "access"
+    )
     rewrap = "Text rewrap / reflow"
     access = scroll_to(access, rewrap, "rewrap")
     if checked(access, rewrap):
@@ -299,12 +306,16 @@ def check_extension_button(browser):
 def save_fields(editor, values, prefix):
     for index, value in enumerate(values):
         fields = [
-            node for node in editor.iter("node")
-            if node.get("class") == "android.widget.EditText" and node.get("package") == PACKAGE
+            node
+            for node in editor.iter("node")
+            if node.get("class") == "android.widget.EditText"
+            and node.get("package") == PACKAGE
         ]
         if len(fields) != 2:
             raise AssertionError("Missing form fields")
-        left, top, right, bottom = map(int, re.findall(r"\d+", fields[index].get("bounds")))
+        left, top, right, bottom = map(
+            int, re.findall(r"\d+", fields[index].get("bounds"))
+        )
         shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
         time.sleep(1)
         shell("input", "text", value)
@@ -314,8 +325,9 @@ def save_fields(editor, values, prefix):
 
 def check_desktop(tree):
     settings = open_settings(tree, "tab-settings")
-    tab_options = tap(scroll_to(settings, "Tab switcher", "tab-choices"),
-                      "Tab switcher", "switchers")
+    tab_options = tap(
+        scroll_to(settings, "Tab switcher", "tab-choices"), "Tab switcher", "switchers"
+    )
     desktop = "Desktop (like on a computer)"
     tab_options = scroll_to(tab_options, desktop, "switchers-more")
     prompt = tap(tab_options, desktop, "desktop-selected")
@@ -323,16 +335,30 @@ def check_desktop(tree):
     # Restart the disposable AVD's test browser while retaining the settings.
     shell("am", "force-stop", PACKAGE)
     subprocess.run(
-        ["adb", "shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
-         "-c", "android.intent.category.LAUNCHER", "-p", PACKAGE],
-        timeout=60, check=True,
+        [
+            "adb",
+            "shell",
+            "am",
+            "start",
+            "-W",
+            "-a",
+            "android.intent.action.MAIN",
+            "-c",
+            "android.intent.category.LAUNCHER",
+            "-p",
+            PACKAGE,
+        ],
+        timeout=60,
+        check=True,
     )
     tablet = snapshot("desktop-restart", 18)
     bounds(tablet, "url_bar")
     bounds(tablet, "menu_button")
     _, container_top, _, container_bottom = bounds(tablet, "control_container")
     _, top, _, bottom = bounds(tablet, "toolbar")
-    if top - container_top < 60 or container_bottom - container_top < 1.4 * (bottom - top):
+    if top - container_top < 60 or container_bottom - container_top < 1.4 * (
+        bottom - top
+    ):
         raise AssertionError("Missing tab strip above the address bar")
     print("Desktop tab strip survived a cold restart", flush=True)
 
@@ -354,7 +380,9 @@ def check_page_actions():
     options = tap(scroll_to(settings, label, "site-scroll"), label, "site-choices")
     create = "Create action"
     editor = tap(scroll_to(options, create, "site-create"), create, "editor")
-    choices = save_fields(editor, ("Marker", "document.body.textContent=739139"), "script")
+    choices = save_fields(
+        editor, ("Marker", "document.body.textContent=739139"), "script"
+    )
     scroll_to(choices, "Marker", "new-action")
     back("back-to-settings")
     page = back("site-return")
@@ -369,7 +397,10 @@ def check_page_actions():
     shell("input", "keyevent", "KEYCODE_ENTER")
     direct = snapshot("canonical", 10)
     requests = log.read_text()
-    if requests.count("GET /amp.html ") != 1 or requests.count("GET /article.html ") != 1:
+    if (
+        requests.count("GET /amp.html ") != 1
+        or requests.count("GET /article.html ") != 1
+    ):
         raise AssertionError("Expected one AMP visit and one canonical navigation")
     url = find(direct, "url_bar")
     if url is None or "/article.html" not in url.get("text", ""):
@@ -429,14 +460,30 @@ def check_extension_zip():
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / filename
         with zipfile.ZipFile(path, "w") as archive:
-            archive.writestr("manifest.json", json.dumps({
-                "name": name, "manifest_version": 3, "version": "1.0",
-                "action": {"default_popup": "popup.html"},
-            }))
-            archive.writestr("popup.html", "<!doctype html><p>Local action opened</p>")
+            archive.writestr(
+                "manifest.json",
+                json.dumps(
+                    {
+                        "name": name,
+                        "manifest_version": 3,
+                        "version": "1.0",
+                        "action": {"default_popup": "popup.html"},
+                    }
+                ),
+            )
+            archive.writestr(
+                "popup.html",
+                "<!doctype html><title>Local action opened</title><p>Popup loaded</p>",
+            )
         adb("push", path, remote)
-    shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
-          "-d", "file://" + remote)
+    shell(
+        "am",
+        "broadcast",
+        "-a",
+        "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+        "-d",
+        "file://" + remote,
+    )
     page = wait_for_web_node(snapshot("extensions"), "devMode", "extensions")
     dev = tap(page, "devMode", "developer", 4)
     if find(dev, "loadUnpacked") is not None:
@@ -445,26 +492,35 @@ def check_extension_zip():
     else:
         # Some ARM bridge builds drop the WebView's children after a DOM
         # update. Use the measured button center only on this Pixel 5 AVD.
-        if (bounds(dev, "Extensions") != (0, 348, 1080, 2277)
-                or find(dev, "url_bar").get("text", "").rstrip("/") != "chrome://extensions"):
+        if (
+            bounds(dev, "Extensions") != (0, 348, 1080, 2277)
+            or find(dev, "url_bar").get("text", "").rstrip("/") != "chrome://extensions"
+        ):
             raise AssertionError("Unexpected extension page geometry")
         shell("input", "tap", 636, 590)
     # Generic Android pickers can offer capture sources. The archive test
     # never grants microphone or camera permissions on the disposable AVD.
-    permissions = ("com.google.android.permissioncontroller", "com.android.permissioncontroller")
+    permissions = (
+        "com.google.android.permissioncontroller",
+        "com.android.permissioncontroller",
+    )
     for step in range(3):
         dialog = snapshot(f"picker-{step}", 4, PICKERS + permissions)
-        deny = next((node for node in dialog.iter("node")
-                     if node.get("package") in permissions and
-                     node.get("resource-id", "").endswith("/permission_deny_button")), None)
+        deny = next(
+            (
+                node
+                for node in dialog.iter("node")
+                if node.get("package") in permissions
+                and node.get("resource-id", "").endswith("/permission_deny_button")
+            ),
+            None,
+        )
         if deny is None:
             break
         left, top, right, bottom = map(int, re.findall(r"\d+", deny.get("bounds")))
         shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
     choose_zip(dialog, filename)
-    installed = wait_for_web_node(snapshot("installed", 12), name, "installed")
-    bounds(installed, name)
-    print("Local MV3 ZIP installed from Android's document picker", flush=True)
+    installed = snapshot("installed", 12)
 
     settings = open_settings(installed, "extension-settings")
     label = "Toolbar shortcut"
@@ -474,6 +530,10 @@ def check_extension_zip():
     browser = back("zip-return")
     verify_shortcut(browser, "Extensions")
     actions = tap(browser, "optional_toolbar_button", "zip-actions", 3)
+    # The native menu is populated from enabled extensions for this exact tab.
+    # A disabled item on the WebUI management page cannot satisfy this check.
+    bounds(actions, name)
+    print("Local MV3 ZIP installed from Android's document picker", flush=True)
     popup = tap(actions, name, "zip-popup", 10)
     wait_for_web_node(popup, "Local action opened", "popup")
     print("Local extension launched from the toolbar shortcut", flush=True)
@@ -529,7 +589,9 @@ def main():
     browser = back("popup-closed")
     verify_shortcut(browser, "Extensions")
     check_extension_button(browser)
-    print("Toolbar, shortcut, reflow, light/dark, URL focus, privacy and tab menu passed")
+    print(
+        "Toolbar, shortcut, reflow, light/dark, URL focus, privacy and tab menu passed"
+    )
 
 
 if __name__ == "__main__":
