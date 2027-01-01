@@ -268,7 +268,9 @@ def check_shortcuts(settings):
         "Create action",
     ):
         options = scroll_to(options, title, "choices-more")
-    tap(options, "Extensions", "selected")
+    selected = tap(options, "Extensions", "selected")
+    if not checked(selected, "Extensions") or checked(selected, "Based on your usage"):
+        raise AssertionError("Selecting Extensions must replace the automatic shortcut")
     settings = back("settings-shortcut")
     access = tap(
         scroll_to(settings, "Accessibility", "access"), "Accessibility", "access"
