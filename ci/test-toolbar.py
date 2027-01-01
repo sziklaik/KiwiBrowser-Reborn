@@ -228,11 +228,15 @@ def deny_permission(tree):
 
 def open_settings(tree, name):
     menu = tap(tree, "menu_button", name + "-menu")
-    left, top, right, bottom = bounds(scroll_to(menu, "Settings", name + "-more"), "Settings")
+    left, top, right, bottom = bounds(
+        scroll_to(menu, "Settings", name + "-more"), "Settings"
+    )
     shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
     settings = snapshot(name, 5, (PACKAGE,) + PERMISSIONS)
     # Android 13+ can repeat the notification question on the first new activity.
-    if any("send you notifications" in n.get("text", "") for n in settings.iter("node")):
+    if any(
+        "send you notifications" in n.get("text", "") for n in settings.iter("node")
+    ):
         if not deny_permission(settings):
             raise AssertionError("Missing notification denial button")
         return snapshot(name + "-resumed", 3)
@@ -352,9 +356,21 @@ def restart_browser(name):
     # Restart the disposable AVD's test browser while retaining the settings.
     shell("am", "force-stop", PACKAGE)
     subprocess.run(
-        ["adb", "shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
-         "-c", "android.intent.category.LAUNCHER", "-p", PACKAGE],
-        timeout=60, check=True,
+        [
+            "adb",
+            "shell",
+            "am",
+            "start",
+            "-W",
+            "-a",
+            "android.intent.action.MAIN",
+            "-c",
+            "android.intent.category.LAUNCHER",
+            "-p",
+            PACKAGE,
+        ],
+        timeout=60,
+        check=True,
     )
     return snapshot(name + "-restart", 18)
 
@@ -373,9 +389,30 @@ def tab_labels(tree):
     if view is None:
         raise AssertionError("Missing tab overview")
     return " ".join(
-        text for node in view.iter("node")
-        for text in (node.get("text"), node.get("content-desc")) if text
+        text
+        for node in view.iter("node")
+        for text in (node.get("text"), node.get("content-desc"))
+        if text
     ).lower()
+
+
+def verify_cards(tree, name):
+    # The first title can be outside the viewport when the selected tab
+    # is last. Use both visible card rectangles, including a clipped card.
+    cards = [
+        list(map(int, re.findall(r"\d+", node.get("bounds"))))
+        for node in find(tree, "tab_list_view").iter("node")
+        if node.get("resource-id", "").endswith("/card_view")
+    ]
+    if len(cards) != 2:
+        raise AssertionError(f"Expected two {name} cards: {cards}")
+    first, second = sorted(cards)
+    if name == "grid":
+        valid = first[1] == second[1] and first[2] <= second[0]
+    else:
+        valid = first[0] == second[0] and first[1] < second[1] < first[3]
+    if not valid:
+        raise AssertionError(f"Unexpected {name} card positions: {cards}")
 
 
 def check_tab_styles():
@@ -388,7 +425,9 @@ def check_tab_styles():
     if "version" not in find(version, "url_bar").get("text", ""):
         raise AssertionError("Missing version tab")
     menu = tap(version, "menu_button", "tabs-menu")
-    page = tap(scroll_to(menu, "Extensions", "tabs-scroll"), "Extensions", "tabs-other", 10)
+    page = tap(
+        scroll_to(menu, "Extensions", "tabs-scroll"), "Extensions", "tabs-other", 10
+    )
     for title, name in (
         ("Default", "default"),
         ("Original (vertical, same as old Chromium)", "original"),
@@ -415,13 +454,7 @@ def check_tab_styles():
             if "extensions" not in tab_labels(snapshot("horizontal-next", 3)):
                 raise AssertionError("Could not swipe back to the active tab")
         else:
-            titles = [
-                list(map(int, re.findall(r"\d+", node.get("bounds"))))
-                for node in overview.iter("node")
-                if node.get("resource-id", "").endswith("/tab_title")
-            ]
-            if len(titles) != 2 or (titles[0][1] == titles[1][1]) != (name == "grid"):
-                raise AssertionError(f"Unexpected {name} card positions: {titles}")
+            verify_cards(overview, name)
         page = back(name + "-closed")
         bounds(page, "url_bar")
         print(f"Tab layout {name} passed", flush=True)
