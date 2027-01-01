@@ -432,3 +432,21 @@ elif [[ ${BROWSER_VIA_MENU:-false} == true ]]; then
   CHECK_EXTENSION_ZIP=true python3 ci/test-toolbar.py
   check_app
 fi
+if [[ ${CHECK_SETTINGS:-false} != true && ${BROWSER_VIA_MENU:-false} != true ]]; then
+  # The normal tap has a separate path from the long-press action menu.
+  initial_pid=$(browser_pid extensions)
+  tap_browser_control extensions tab_switcher_button
+  sleep 5
+  snapshot overview
+  check_app
+  interactive overview
+  [[ "$(browser_pid overview)" == "$initial_pid" ]]
+  grep -Eq 'id/(tab_list|tab_grid|tab_title|tab_close|tab_switcher_view_holder|accessibility_tab)' "$out/overview.xml"
+  adb shell input keyevent KEYCODE_BACK
+  sleep 4
+  snapshot overview_closed
+  check_app
+  [[ "$(browser_pid overview_closed)" == "$initial_pid" ]]
+  grep -Fq 'id/url_bar' "$out/overview_closed.xml"
+  echo "Default tab switcher open and close passed"
+fi
