@@ -50,6 +50,10 @@ x86 emulator's ARM translation can fail in a separate renderer process.
 Neither normal launch uses test flags. Test switches are never packaged.
 By default the offline check types the URL and presses Enter. Add `[menu]`
 alongside `[browser]` to use the Extensions item of the app menu.
+With no additional options, `[browser]` also opens and closes the default
+tab switcher. The `[browser] [menu]` combination loads a permission-free
+Manifest V3 ZIP through Android's file picker and opens its popup from
+the Extensions shortcut. The test creates this ZIP on the runner.
 
 Use `[browser] [settings]` to repeat opening and dismissing the overflow
 menu and navigating to Settings on the new tab and Extensions pages.
@@ -74,9 +78,14 @@ script on the visible HTTP(S) page. The script can change that page's DOM,
 but runs in a separate world from the site's own JavaScript. Browser,
 extension and Web Store documents do not accept these actions.
 
-Under **Tab switcher**, select **Desktop** and relaunch to put a tab strip
-above the address bar. This keeps the website user agent unchanged. On the
-regular new-tab page, use **Add new website** to pin a shortcut. Long-press
+The phone overview uses the tab management module for every style.
+**Default** and **Original** use a vertical stack. In **Horizontal**, swipe
+sideways to switch cards or vertically to close one. **Vertical** and
+**Grid** support groups. **List** shows compact rows. **Desktop** places a
+tab strip above the address bar and keeps the website user agent unchanged.
+Choose a style under **Tab switcher** and relaunch to apply it.
+
+On the regular new-tab page, use **Add new website** to pin a shortcut. Long-press
 and release to edit or delete it, or drag to another shortcut to reorder.
 Site icons come from the local browser profile.
 

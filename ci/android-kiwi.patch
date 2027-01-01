@@ -348,19 +348,23 @@ index 4e42b62..89b3003 100644
    // Callback for the UnpackedLoader.
    void OnLoadComplete(const Extension* extension,
 diff --git a/chrome/browser/extensions/api/developer_private/entry_picker.cc b/chrome/browser/extensions/api/developer_private/entry_picker.cc
-index 38eb490..f36fa40 100644
+index 38eb490..0bfab2c 100644
 --- a/chrome/browser/extensions/api/developer_private/entry_picker.cc
 +++ b/chrome/browser/extensions/api/developer_private/entry_picker.cc
-@@ -5,4 +5,6 @@
+@@ -4,6 +4,8 @@
+
  #include "chrome/browser/extensions/api/developer_private/entry_picker.h"
 
 +#include "build/build_config.h"
 +
  #include "base/bind.h"
  #include "base/files/file_path.h"
-@@ -58,4 +60,14 @@ EntryPicker::EntryPicker(EntryPickerClient* client,
+ #include "base/strings/string_util.h"
+@@ -57,6 +59,23 @@ EntryPicker::EntryPicker(EntryPickerClient* client,
+       platform_util::GetTopLevel(web_contents->GetNativeView()) :
        nullptr;
 
++  void* params = nullptr;
 +#if BUILDFLAG(IS_ANDROID)
 +  // The Android picker dereferences its WindowAndroid.
 +  if (!owning_window) {
@@ -370,9 +374,57 @@ index 38eb490..f36fa40 100644
 +                       base::Unretained(this), static_cast<void*>(nullptr)));
 +    return;
 +  }
++  // An empty accept list offers media capture and asks for unrelated runtime
++  // permissions. Only the extension archive picker needs these document types.
++  if (picker_type == ui::SelectFileDialog::SELECT_OPEN_FILE &&
++      info.extensions.empty()) {
++    params = &archive_types_;
++  }
 +#endif
    select_file_dialog_->SelectFile(picker_type,
                                    select_title,
+                                   last_directory,
+@@ -64,7 +83,7 @@ EntryPicker::EntryPicker(EntryPickerClient* client,
+                                   file_type_index,
+                                   base::FilePath::StringType(),
+                                   owning_window,
+-                                  nullptr);
++                                  params);
+ }
+
+ EntryPicker::~EntryPicker() {}
+diff --git a/chrome/browser/extensions/api/developer_private/entry_picker.h b/chrome/browser/extensions/api/developer_private/entry_picker.h
+index 5aab09c..991a4ec 100644
+--- a/chrome/browser/extensions/api/developer_private/entry_picker.h
++++ b/chrome/browser/extensions/api/developer_private/entry_picker.h
+@@ -5,7 +5,12 @@
+ #ifndef CHROME_BROWSER_EXTENSIONS_API_DEVELOPER_PRIVATE_ENTRY_PICKER_H_
+ #define CHROME_BROWSER_EXTENSIONS_API_DEVELOPER_PRIVATE_ENTRY_PICKER_H_
+
++#include <string>
++#include <utility>
++#include <vector>
++
+ #include "base/memory/raw_ptr.h"
++#include "build/build_config.h"
+ #include "extensions/browser/extension_function.h"
+ #include "ui/shell_dialogs/select_file_dialog.h"
+
+@@ -54,6 +59,14 @@ class EntryPicker : public ui::SelectFileDialog::Listener {
+   void MultiFilesSelected(const std::vector<base::FilePath>& files,
+                           void* params) override;
+
++#if BUILDFLAG(IS_ANDROID)
++  // Matches SelectFileDialogImpl::SelectFileImpl on Android. Keep the parameters
++  // alive until the dialog completes, including asynchronous cancellation.
++  std::pair<std::vector<std::u16string>, bool> archive_types_{
++      {u"application/zip", u"application/x-chrome-extension",
++       u"application/javascript", u"text/javascript", u"application/octet-stream"},
++      false};
++#endif
+   scoped_refptr<ui::SelectFileDialog> select_file_dialog_;
+   raw_ptr<EntryPickerClient> client_;
+ };
 diff --git a/chrome/browser/extensions/api/developer_private/show_permissions_dialog_helper.cc b/chrome/browser/extensions/api/developer_private/show_permissions_dialog_helper.cc
 index cc28d5b..9d328c2 100644
 --- a/chrome/browser/extensions/api/developer_private/show_permissions_dialog_helper.cc

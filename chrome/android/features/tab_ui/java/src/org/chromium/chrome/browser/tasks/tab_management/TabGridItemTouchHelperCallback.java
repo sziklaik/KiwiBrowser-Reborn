@@ -111,7 +111,10 @@ public class TabGridItemTouchHelperCallback extends ItemTouchHelper.SimpleCallba
                         || viewHolder.getItemViewType() == TabProperties.UiType.LARGE_MESSAGE
                 ? 0
                 : mDragFlags;
-        final int swipeFlags = ItemTouchHelper.START | ItemTouchHelper.END;
+        // Scrolling and closing a card must use different axes.
+        final int swipeFlags = recyclerView.getLayoutManager().canScrollHorizontally()
+                ? ItemTouchHelper.UP | ItemTouchHelper.DOWN
+                : ItemTouchHelper.START | ItemTouchHelper.END;
         mRecyclerView = recyclerView;
         return makeMovementFlags(dragFlags, swipeFlags);
     }
@@ -273,7 +276,9 @@ public class TabGridItemTouchHelperCallback extends ItemTouchHelper.SimpleCallba
             float dX, float dY, int actionState, boolean isCurrentlyActive) {
         super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive);
         if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE) {
-            float alpha = Math.max(0.2f, 1f - 0.8f * Math.abs(dX) / mSwipeToDismissThreshold);
+            float distance = Math.abs(
+                    recyclerView.getLayoutManager().canScrollHorizontally() ? dY : dX);
+            float alpha = Math.max(0.2f, 1f - 0.8f * distance / mSwipeToDismissThreshold);
 
             assert viewHolder instanceof SimpleRecyclerViewAdapter.ViewHolder;
 
@@ -291,7 +296,7 @@ public class TabGridItemTouchHelperCallback extends ItemTouchHelper.SimpleCallba
             if (index == TabModel.INVALID_TAB_INDEX) return;
 
             mModel.get(index).model.set(TabListModel.CardProperties.CARD_ALPHA, alpha);
-            boolean isOverThreshold = Math.abs(dX) >= mSwipeToDismissThreshold;
+            boolean isOverThreshold = distance >= mSwipeToDismissThreshold;
             if (isOverThreshold && !mIsSwipingToDismiss) {
                 viewHolder.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             }
@@ -334,7 +339,10 @@ public class TabGridItemTouchHelperCallback extends ItemTouchHelper.SimpleCallba
 
     @Override
     public float getSwipeThreshold(RecyclerView.ViewHolder viewHolder) {
-        return mSwipeToDismissThreshold / mRecyclerView.getWidth();
+        int size = mRecyclerView.getLayoutManager().canScrollHorizontally()
+                ? mRecyclerView.getHeight()
+                : mRecyclerView.getWidth();
+        return mSwipeToDismissThreshold / Math.max(1, size);
     }
 
     private List<Tab> getRelatedTabsForId(int id) {

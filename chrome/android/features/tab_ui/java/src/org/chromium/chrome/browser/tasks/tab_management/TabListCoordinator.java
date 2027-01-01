@@ -5,9 +5,8 @@
 package org.chromium.chrome.browser.tasks.tab_management;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.content.res.Resources;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Rect;
 import android.util.Size;
 import android.view.LayoutInflater;
@@ -23,6 +22,7 @@ import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.PagerSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.chromium.base.TraceEvent;
@@ -43,14 +43,9 @@ import org.chromium.ui.modelutil.SimpleRecyclerViewAdapter;
 import org.chromium.ui.resources.dynamics.DynamicResourceLoader;
 import org.chromium.ui.widget.ViewLookupCachingFrameLayout;
 
-import org.chromium.base.ContextUtils;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.List;
-
-import android.app.Activity;
-import android.content.res.Configuration;
-import org.chromium.chrome.browser.multiwindow.MultiWindowUtils;
 
 /**
  * Coordinator for showing UI for a list of tabs. Can be used in GRID or STRIP modes.
@@ -95,22 +90,20 @@ public class TabListCoordinator
     private OnLayoutChangeListener mListLayoutListener;
     private boolean mLayoutListenerRegistered;
 
+    static int stackOverlap(View view) {
+        Resources resources = view.getResources();
+        if (resources.getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT) {
+            return 0;
+        }
+        return Math.round(75 * resources.getDisplayMetrics().density);
+    }
+
     static class ClassicStyleSwitcher extends RecyclerView.ItemDecoration {
         @Override
         public void getItemOffsets(
                         Rect outRect, View view, RecyclerView parent, RecyclerView.State state) {
-            boolean isPortrait = parent.getContext().getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT
-                            || MultiWindowUtils.getInstance().isInMultiWindowMode((Activity) parent.getContext());
-            int space = (int) Math.ceil(75 * Resources.getSystem().getDisplayMetrics().density); // dp to pixels
-            outRect.left = 0;
-            outRect.right = 0;
-            outRect.top = -space;
-            if (!isPortrait)
-                outRect.top = 0;
-            outRect.bottom = 0;
-            if (parent.getChildAdapterPosition(view) == 0) {
-              outRect.top = 0;
-            }
+            int space = stackOverlap(parent);
+            outRect.set(0, parent.getChildAdapterPosition(view) > 0 ? -space : 0, 0, 0);
         }
     }
 
@@ -148,12 +141,6 @@ public class TabListCoordinator
                     .PriceWelcomeMessageController priceWelcomeMessageController,
             @NonNull ViewGroup parentView, boolean attachToParent, String componentName,
             @NonNull ViewGroup rootView) {
-/*
-        if (ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("list"))
-          mode = TabListMode.LIST;
-        if (ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("classic") || ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("grid"))
-          mode = TabListMode.GRID;
-*/
         mMode = mode;
         mItemType = itemType;
         mContext = context;
@@ -161,15 +148,6 @@ public class TabListCoordinator
         mAdapter = new SimpleRecyclerViewAdapter(mModel);
         mRootView = rootView;
         RecyclerView.RecyclerListener recyclerListener = null;
-/*
-        if (ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("classic") && componentName != "TabGridDialogInSwitcher" && componentName != "TabGridDialogFromStrip") {
-          GRID_LAYOUT_SPAN_COUNT_PORTRAIT = 1;
-          GRID_LAYOUT_SPAN_COUNT_LANDSCAPE = 1;
-        } else {
-          GRID_LAYOUT_SPAN_COUNT_PORTRAIT = 2;
-          GRID_LAYOUT_SPAN_COUNT_LANDSCAPE = 3;
-        }
-*/
         if (mMode == TabListMode.GRID || mMode == TabListMode.CAROUSEL) {
             mAdapter.registerType(UiType.SELECTABLE, parent -> {
                 ViewGroup group = (ViewGroup) LayoutInflater.from(context).inflate(
@@ -233,12 +211,7 @@ public class TabListCoordinator
 
                 ImageView actionButton = (ImageView) group.fastFindViewById(R.id.end_button);
                 actionButton.setVisibility(View.VISIBLE);
-                Resources resources = group.getResources();
-                int closeButtonSize =
-                        (int) resources.getDimension(R.dimen.tab_grid_close_button_size);
-                Bitmap bitmap = BitmapFactory.decodeResource(resources, R.drawable.btn_close);
-                Bitmap.createScaledBitmap(bitmap, closeButtonSize, closeButtonSize, true);
-                actionButton.setImageBitmap(bitmap);
+                actionButton.setImageResource(R.drawable.btn_close);
 
                 return group;
             }, TabListViewBinder::bindListTab);
@@ -287,11 +260,25 @@ public class TabListCoordinator
             if (recyclerListener != null) mRecyclerView.setRecyclerListener(recyclerListener);
 
             if (mMode == TabListMode.GRID) {
-                GridLayoutManager gridLayoutManager =
-                        new GridLayoutManager(context, GRID_LAYOUT_SPAN_COUNT_COMPACT);
+                // Only change the main overview. Group dialogs and the tab selection editor
+                // also use a grid and must keep their own layout and gestures.
+                boolean overview = TabSwitcherCoordinator.COMPONENT_NAME.equals(componentName)
+                        && mItemType == UiType.CLOSABLE;
+                String style = TabUiFeatureUtilities.tabSwitcherStyle();
+                boolean horizontal = overview && "horizontal".equals(style);
+                GridLayoutManager gridLayoutManager = new GridLayoutManager(context,
+                        GRID_LAYOUT_SPAN_COUNT_COMPACT, horizontal ? LinearLayoutManager.HORIZONTAL
+                                                                 : LinearLayoutManager.VERTICAL,
+                        false);
                 mRecyclerView.setLayoutManager(gridLayoutManager);
-                if (ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("classic") && componentName != "TabGridDialogInSwitcher" && componentName != "TabGridDialogFromStrip")
+                if (horizontal) {
+                    int edge = Math.round(24 * context.getResources().getDisplayMetrics().density);
+                    mRecyclerView.setPaddingRelative(edge, mRecyclerView.getPaddingTop(), edge,
+                            mRecyclerView.getPaddingBottom());
+                    new PagerSnapHelper().attachToRecyclerView(mRecyclerView);
+                } else if (overview && TabUiFeatureUtilities.usesStackedCards(style)) {
                     mRecyclerView.addItemDecoration(new ClassicStyleSwitcher());
+                }
                 mMediator.registerOrientationListener(gridLayoutManager);
                 mMediator.updateSpanCount(gridLayoutManager,
                         context.getResources().getConfiguration().orientation,

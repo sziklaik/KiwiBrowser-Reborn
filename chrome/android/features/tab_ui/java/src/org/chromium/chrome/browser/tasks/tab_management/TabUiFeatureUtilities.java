@@ -113,6 +113,14 @@ public class TabUiFeatureUtilities {
             new DoubleCachedFieldTrialParameter(ChromeFeatureList.TAB_STRIP_IMPROVEMENTS,
                     TAB_STRIP_IMPROVEMENTS_TAB_WIDTH_PARAM, 190.f);
 
+    static String tabSwitcherStyle() {
+        return ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default");
+    }
+
+    static boolean usesStackedCards(String style) {
+        return "default".equals(style) || "original".equals(style) || "classic".equals(style);
+    }
+
     private static Boolean sTabManagementModuleSupportedForTesting;
     private static Boolean sGridTabSwitcherPolishEnabledForTesting;
 
@@ -139,13 +147,8 @@ public class TabUiFeatureUtilities {
      * @param context The activity context.
      */
     public static boolean isGridTabSwitcherEnabled(Context context) {
-        if (ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("default")
-                  || ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("original")
-                  || ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("list")
-                  || ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("horizontal"))
-            return false;
-
-        // Disable grid tab switcher for tablet.
+        // The old StackLayout is absent from this Chromium base. All phone styles, including
+        // the one-column, horizontal and list views, need the tab management component.
         if (DeviceFormFactor.isNonMultiDisplayContextOnTablet(context)) {
             return isTabletGridTabSwitcherEnabled(context);
         }
@@ -222,9 +225,9 @@ public class TabUiFeatureUtilities {
             return isTabletTabGroupsEnabled(context);
         }
 
-        if (ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("default")
-                      || ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("original")
-                      || ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("horizontal")) {
+        String style = tabSwitcherStyle();
+        if ("default".equals(style) || "original".equals(style) || "horizontal".equals(style)
+                || "list".equals(style)) {
             return false;
         }
         return !DeviceClassManager.enableAccessibilityLayout(context)

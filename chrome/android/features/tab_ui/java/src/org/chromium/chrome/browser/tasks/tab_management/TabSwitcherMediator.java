@@ -702,8 +702,11 @@ class TabSwitcherMediator implements TabSwitcher.Controller, TabListRecyclerView
     private void setInitialScrollIndexOffset() {
         int offset = mMode == TabListMode.CAROUSEL ? INITIAL_SCROLL_INDEX_OFFSET_CAROUSEL
                                                    : INITIAL_SCROLL_INDEX_OFFSET_GTS;
-        if (ContextUtils.getAppSharedPreferences().getString("active_tabswitcher", "default").equals("classic"))
-          offset = 0;
+        String style = TabUiFeatureUtilities.tabSwitcherStyle();
+        if (mMode == TabListMode.GRID
+                && (TabUiFeatureUtilities.usesStackedCards(style) || "horizontal".equals(style))) {
+            offset = 0;
+        }
         int initialPosition = Math.max(
                 mTabModelSelector.getTabModelFilterProvider().getCurrentTabModelFilter().index()
                         - offset,
