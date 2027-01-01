@@ -412,6 +412,14 @@ HTML
       if grep -q 'GET /earlier.html ' "$out/fixture.log"; then exit 1; fi
       grep -q '127.0.0.1:18791/shared.html' "$out/shared.xml"
       echo "Opened the last link from a plain-text Android share"
+      # A browser-internal URL in untrusted shared text must not replace the current page.
+      timeout 45 adb shell am start -W -a android.intent.action.SEND -t text/plain \
+          -p "$package" --es android.intent.extra.TEXT 'chrome://version/'
+      sleep 2
+      snapshot ignored_share
+      check_app
+      grep -q '127.0.0.1:18791/shared.html' "$out/ignored_share.xml"
+      echo "Ignored a share without a web link"
     fi
     check_app
   fi
