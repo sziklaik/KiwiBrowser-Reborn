@@ -862,7 +862,13 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
             }
 
             @Override
+            public void onShown(Tab tab, @TabSelectionType int type) {
+                if (!tab.isLoading()) AppMenuBridge.applyPagePreferences(tab);
+            }
+
+            @Override
             public void onPageLoadFinished(Tab tab, GURL url) {
+                AppMenuBridge.applyPagePreferences(tab);
                 postDeferredStartupIfNeeded();
                 OfflinePageUtils.showOfflineSnackbarIfNecessary(tab);
                 mRootUiCoordinator.getStatusBarColorController().updateStatusBarColor();
@@ -1178,6 +1184,7 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
 
             // For picture-in-picture mode / auto-darken web contents.
             if (webContents != null) webContents.notifyRendererPreferenceUpdate();
+            if (!tab.isLoading()) AppMenuBridge.applyPagePreferences(tab);
         }
 
         // TODO(b/182286787): Remove once fixed session resume order is verified.

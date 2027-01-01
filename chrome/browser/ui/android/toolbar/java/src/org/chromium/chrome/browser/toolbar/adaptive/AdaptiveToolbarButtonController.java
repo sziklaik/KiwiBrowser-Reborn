@@ -60,6 +60,44 @@ public class AdaptiveToolbarButtonController implements ButtonDataProvider, Butt
 
     /** {@code true} if the SessionVariant histogram value was already recorded. */
     private boolean mIsSessionVariantRecorded;
+    private int mSelectionGeneration;
+    private boolean mKiwiShortcuts;
+
+    /** Manual shortcuts do not depend on a server-side segmentation experiment. */
+    public void enableKiwiShortcuts(View.OnLongClickListener editShortcut) {
+        mKiwiShortcuts = true;
+        mMenuHandler = editShortcut;
+    }
+
+    private void updateKiwiShortcut() {
+        int generation = ++mSelectionGeneration;
+        int variant = AdaptiveToolbarPrefs.getCustomizationSetting();
+        if (!AdaptiveToolbarPrefs.isCustomizationPreferenceEnabled()) {
+            selectShortcut(AdaptiveToolbarButtonVariant.UNKNOWN);
+        } else if (variant != AdaptiveToolbarButtonVariant.AUTO
+                && mButtonDataProviderMap.containsKey(variant)
+                && !AdaptiveToolbarFeatures.isDynamicAction(variant)) {
+            selectShortcut(variant);
+        } else if (AdaptiveToolbarFeatures.isCustomizationEnabled()) {
+            mAdaptiveToolbarStatePredictor.recomputeUiState(state -> {
+                // A late prediction must not overwrite a newer manual choice.
+                if (generation != mSelectionGeneration) return;
+                selectShortcut(state.canShowUi && mButtonDataProviderMap.containsKey(
+                                       state.toolbarButtonState)
+                                ? state.toolbarButtonState
+                                : AdaptiveToolbarButtonVariant.NEW_TAB);
+            });
+        } else {
+            selectShortcut(AdaptiveToolbarButtonVariant.NEW_TAB);
+        }
+    }
+
+    private void selectShortcut(@AdaptiveToolbarButtonVariant int variant) {
+        mSessionButtonVariant = variant;
+        setSingleProvider(variant);
+        mOriginalButtonSpec = null;
+        notifyObservers(mSingleProvider != null);
+    }
 
     private final ActivityLifecycleDispatcher mLifecycleDispatcher;
     private final AdaptiveToolbarStatePredictor mAdaptiveToolbarStatePredictor;
@@ -129,6 +167,7 @@ public class AdaptiveToolbarButtonController implements ButtonDataProvider, Butt
 
     @Override
     public void destroy() {
+        ++mSelectionGeneration;
         setSingleProvider(AdaptiveToolbarButtonVariant.UNKNOWN);
         mObservers.clear();
         mSharedPreferencesManager.removeObserver(this);
@@ -230,6 +269,10 @@ public class AdaptiveToolbarButtonController implements ButtonDataProvider, Butt
 
     @Override
     public void onFinishNativeInitialization() {
+        if (mKiwiShortcuts) {
+            updateKiwiShortcut();
+            return;
+        }
         if (AdaptiveToolbarFeatures.isCustomizationEnabled()) {
             mAdaptiveToolbarStatePredictor.recomputeUiState(uiState -> {
                 mSessionButtonVariant = uiState.canShowUi ? uiState.toolbarButtonState
@@ -269,6 +312,10 @@ public class AdaptiveToolbarButtonController implements ButtonDataProvider, Butt
     public void onPreferenceChanged(String key) {
         if (ADAPTIVE_TOOLBAR_CUSTOMIZATION_SETTINGS.equals(key)
                 || ADAPTIVE_TOOLBAR_CUSTOMIZATION_ENABLED.equals(key)) {
+            if (mKiwiShortcuts) {
+                updateKiwiShortcut();
+                return;
+            }
             assert AdaptiveToolbarFeatures.isCustomizationEnabled();
             mAdaptiveToolbarStatePredictor.recomputeUiState(uiState -> {
                 mSessionButtonVariant = uiState.canShowUi ? uiState.toolbarButtonState
@@ -281,6 +328,10 @@ public class AdaptiveToolbarButtonController implements ButtonDataProvider, Butt
 
     /** Called to notify the controller that a dynamic action is available and should be shown. */
     public void showDynamicAction(@AdaptiveToolbarButtonVariant int action) {
+        if (mKiwiShortcuts && (!AdaptiveToolbarPrefs.isCustomizationPreferenceEnabled()
+                || AdaptiveToolbarPrefs.getCustomizationSetting() != AdaptiveToolbarButtonVariant.AUTO)) {
+            return;
+        }
         int actionToShow =
                 action != AdaptiveToolbarButtonVariant.UNKNOWN ? action : mSessionButtonVariant;
         if (mOriginalButtonSpec != null && mOriginalButtonSpec.getButtonVariant() == actionToShow) {

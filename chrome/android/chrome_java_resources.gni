@@ -8,6 +8,8 @@
 # git cl format
 
 kiwi_java_resources = [
+    "//chrome/android/java/res/drawable/ics_toolbar.xml",
+    "//chrome/android/java/res/layout/kiwi_shortcut_radio.xml",
     "//chrome/android/java/res/drawable-hdpi/ic_clear_data.png",
     "//chrome/android/java/res/drawable-mdpi/ic_clear_data.png",
     "//chrome/android/java/res/drawable-xhdpi/ic_clear_data.png",

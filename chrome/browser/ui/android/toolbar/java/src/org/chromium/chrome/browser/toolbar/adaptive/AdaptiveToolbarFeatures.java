@@ -73,7 +73,9 @@ public class AdaptiveToolbarFeatures {
     @IntDef({AdaptiveToolbarButtonVariant.UNKNOWN, AdaptiveToolbarButtonVariant.NONE,
             AdaptiveToolbarButtonVariant.NEW_TAB, AdaptiveToolbarButtonVariant.SHARE,
             AdaptiveToolbarButtonVariant.VOICE, AdaptiveToolbarButtonVariant.AUTO,
-            AdaptiveToolbarButtonVariant.PRICE_TRACKING})
+            AdaptiveToolbarButtonVariant.PRICE_TRACKING, AdaptiveToolbarButtonVariant.TRANSLATE,
+            AdaptiveToolbarButtonVariant.ADD_TO_BOOKMARKS, AdaptiveToolbarButtonVariant.HAND,
+            AdaptiveToolbarButtonVariant.EXTENSIONS, AdaptiveToolbarButtonVariant.CUSTOM})
     @Retention(RetentionPolicy.SOURCE)
     public @interface AdaptiveToolbarButtonVariant {
         int UNKNOWN = 0;
@@ -83,7 +85,12 @@ public class AdaptiveToolbarFeatures {
         int VOICE = 4;
         int AUTO = 5;
         int PRICE_TRACKING = 6;
-        int NUM_ENTRIES = 7;
+        int TRANSLATE = 7;
+        int ADD_TO_BOOKMARKS = 8;
+        int HAND = 9;
+        int EXTENSIONS = 10;
+        int CUSTOM = 11;
+        int NUM_ENTRIES = 12;
     }
 
     /** @return Whether the button variant is a dynamic action. */
@@ -94,6 +101,11 @@ public class AdaptiveToolbarFeatures {
             case AdaptiveToolbarButtonVariant.NEW_TAB:
             case AdaptiveToolbarButtonVariant.SHARE:
             case AdaptiveToolbarButtonVariant.VOICE:
+            case AdaptiveToolbarButtonVariant.TRANSLATE:
+            case AdaptiveToolbarButtonVariant.ADD_TO_BOOKMARKS:
+            case AdaptiveToolbarButtonVariant.HAND:
+            case AdaptiveToolbarButtonVariant.EXTENSIONS:
+            case AdaptiveToolbarButtonVariant.CUSTOM:
             case AdaptiveToolbarButtonVariant.AUTO:
                 return false;
             case AdaptiveToolbarButtonVariant.PRICE_TRACKING:

@@ -3,6 +3,8 @@
 # found in the LICENSE file.
 
 kiwi_java_sources = [
+  "java/src/org/chromium/chrome/browser/settings/KiwiShortcutSettings.java",
+  "java/src/org/chromium/chrome/browser/toolbar/KiwiToolbarActions.java",
   "java/src/org/chromium/chrome/browser/AppMenuBridge.java",
   "java/src/org/chromium/chrome/browser/PersonalizeResults.java",
   "java/src/org/chromium/chrome/browser/FixDevToolsWindow.java",

@@ -20,4 +20,9 @@
         android:defaultValue="false"
         android:title="@string/website_settings_desktop_mode"
         android:summary="@string/website_settings_desktop_mode_enabled" />
+    <org.chromium.components.browser_ui.settings.ChromeBaseCheckBoxPreference
+        android:key="text_rewrap"
+        android:defaultValue="false"
+        android:title="@string/accessibility_preferences_text_rewrap_title"
+        android:summary="@string/accessibility_preferences_text_rewrap_summary" />
 </PreferenceScreen>

@@ -116,4 +116,18 @@
 
     <string name="accessibility_preferences_cws_mobile_friendly_title">Optimize Extensions Web Store</string>
     <string name="accessibility_preferences_cws_mobile_friendly_summary">Improve the appearance of Extensions Web Store</string>
+    <string name="kiwi_action_hand">Reachability</string>
+    <string name="kiwi_action_translate">Translate</string>
+    <string name="kiwi_action_bookmark">Add to bookmarks</string>
+    <string name="kiwi_action_custom">Custom action</string>
+    <string name="kiwi_action_create">Create action</string>
+    <string name="kiwi_action_manage">Edit or delete an action</string>
+    <string name="kiwi_action_name">Name</string>
+    <string name="kiwi_action_script">JavaScript</string>
+    <string name="kiwi_action_hint">Runs only when you tap the shortcut on a web page. Use code you trust.</string>
+    <string name="kiwi_action_required">Enter a unique name and JavaScript code.</string>
+    <string name="kiwi_action_delete">Delete “%1$s”?</string>
+    <string name="kiwi_voice_hint">Enable Voice search in Toolbar to use this shortcut.</string>
+    <string name="kiwi_manage_extensions">Manage extensions</string>
+    <string name="kiwi_action_web_only">Open a web page to use this shortcut.</string>
 </resources>

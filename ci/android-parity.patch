@@ -1,0 +1,116 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoTabSnapshotController.java b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoTabSnapshotController.java
+index 779d81a..80ea092 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoTabSnapshotController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/incognito/IncognitoTabSnapshotController.java
+@@ -5,11 +5,13 @@
+ package org.chromium.chrome.browser.incognito;
+
+ import android.content.Context;
++import android.content.SharedPreferences;
+ import android.view.Window;
+ import android.view.WindowManager;
+
+ import androidx.annotation.VisibleForTesting;
+
++import org.chromium.base.ContextUtils;
+ import org.chromium.base.FeatureList;
+ import org.chromium.chrome.browser.compositor.layouts.LayoutManagerChrome;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+@@ -23,7 +25,10 @@ import org.chromium.chrome.browser.tasks.tab_management.TabUiFeatureUtilities;
+ /**
+  * This is the controller that prevents incognito tabs from being visible in Android Recents.
+  */
+-public class IncognitoTabSnapshotController implements TabModelSelectorObserver {
++public class IncognitoTabSnapshotController
++        implements TabModelSelectorObserver, SharedPreferences.OnSharedPreferenceChangeListener {
++    private static final String PROTECT_INCOGNITO = "hide_incognito_window_content";
++    private boolean mAddedSecureFlag;
+     private final Window mWindow;
+     private final TabModelSelector mTabModelSelector;
+     private boolean mInOverviewMode;
+@@ -70,6 +75,13 @@ public class IncognitoTabSnapshotController implements TabModelSelectorObserver
+
+         layoutManager.addObserver(mLayoutStateObserver);
+         tabModelSelector.addObserver(this);
++        // SharedPreferences holds weak references. The selector owns this controller.
++        ContextUtils.getAppSharedPreferences().registerOnSharedPreferenceChangeListener(this);
++    }
++
++    @Override
++    public void onSharedPreferenceChanged(SharedPreferences preferences, String key) {
++        if (PROTECT_INCOGNITO.equals(key)) updateIncognitoState();
+     }
+
+     @Override
+@@ -85,17 +97,19 @@ public class IncognitoTabSnapshotController implements TabModelSelectorObserver
+         WindowManager.LayoutParams attributes = mWindow.getAttributes();
+         boolean currentSecureState = (attributes.flags & WindowManager.LayoutParams.FLAG_SECURE)
+                 == WindowManager.LayoutParams.FLAG_SECURE;
+-        boolean expectedSecureState = isShowingIncognito();
+-        if (FeatureList.isInitialized()
+-                && ChromeFeatureList.isEnabled(ChromeFeatureList.INCOGNITO_SCREENSHOT)) {
+-            expectedSecureState = false;
+-        }
++        boolean defaultProtection = !FeatureList.isInitialized()
++                || !ChromeFeatureList.isEnabled(ChromeFeatureList.INCOGNITO_SCREENSHOT);
++        boolean expectedSecureState = isShowingIncognito()
++                && ContextUtils.getAppSharedPreferences().getBoolean(
++                        PROTECT_INCOGNITO, defaultProtection);
+         if (currentSecureState == expectedSecureState) return;
+
+         if (expectedSecureState) {
+             mWindow.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+-        } else {
++            mAddedSecureFlag = true;
++        } else if (mAddedSecureFlag) {
+             mWindow.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
++            mAddedSecureFlag = false;
+         }
+     }
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
+index 75d3637..56e064f 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
+@@ -39,6 +39,7 @@ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.ActivityTabProvider;
+ import org.chromium.chrome.browser.ChromeActionModeHandler;
+ import org.chromium.chrome.browser.ChromePowerModeVoter;
++import org.chromium.chrome.browser.ChromeTabbedActivity;
+ import org.chromium.chrome.browser.IntentHandler;
+ import org.chromium.chrome.browser.app.omnibox.OmniboxPedalDelegateImpl;
+ import org.chromium.chrome.browser.app.tab_activity_glue.TabReparentingController;
+@@ -112,6 +113,7 @@ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+ import org.chromium.chrome.browser.tasks.tab_management.TabSwitcher;
+ import org.chromium.chrome.browser.theme.TopUiThemeColorProvider;
+ import org.chromium.chrome.browser.toolbar.ButtonDataProvider;
++import org.chromium.chrome.browser.toolbar.KiwiToolbarActions;
+ import org.chromium.chrome.browser.toolbar.ToolbarIntentMetadata;
+ import org.chromium.chrome.browser.toolbar.ToolbarManager;
+ import org.chromium.chrome.browser.toolbar.VoiceToolbarButtonController;
+@@ -1092,6 +1094,10 @@ public class RootUiCoordinator
+                     AdaptiveToolbarButtonVariant.VOICE, voiceToolbarButtonController);
+             adaptiveToolbarButtonController.addButtonVariant(
+                     AdaptiveToolbarButtonVariant.PRICE_TRACKING, priceTrackingButtonController);
++            if (mActivity instanceof ChromeTabbedActivity) {
++                KiwiToolbarActions.register(
++                        (ChromeTabbedActivity) mActivity, adaptiveToolbarButtonController);
++            }
+             mContextualPageActionController = new ContextualPageActionController(
+                     mProfileSupplier, mActivityTabProvider, adaptiveToolbarButtonController);
+             mButtonDataProviders =
+diff --git a/chrome/common/chrome_isolated_world_ids.h b/chrome/common/chrome_isolated_world_ids.h
+index 33bb6eb..f5bc73f 100644
+--- a/chrome/common/chrome_isolated_world_ids.h
++++ b/chrome/common/chrome_isolated_world_ids.h
+@@ -20,6 +20,10 @@ enum ChromeIsolatedWorldIDs {
+   ISOLATED_WORLD_ID_APPLESCRIPT,
+ #endif  // BUILDFLAG(IS_MAC)
+
++  // Keep the user's toolbar scripts separate from Chrome and from page helpers.
++  ISOLATED_WORLD_ID_KIWI_ACTION,
++  ISOLATED_WORLD_ID_KIWI_PAGE,
++
+   // Numbers for isolated worlds for extensions are set in
+   // extensions/renderer/script_injection.cc, and are are greater than or equal
+   // to this number.
