@@ -471,6 +471,8 @@ def check_tab_styles():
                 verify_cards(overview, name)
         page = back(name + "-closed")
         bounds(page, "url_bar")
+        if find(page, "url_bar").get("text", "").rstrip("/") != "chrome://extensions":
+            raise AssertionError(f"{name} changed the selected tab without a tap")
         print(f"Tab layout {name} passed", flush=True)
 
     check_bottom_toolbar(page)
