@@ -250,7 +250,10 @@ public class TabSwitcherCoordinator
             mMediator.addTabSwitcherViewObserver(new TabSwitcherViewObserver() {
                 @Override
                 public void startedShowing() {
-                    if (mMode == TabListMode.GRID) sIsGridTabSwitcherShowing = true;
+                    if (mMode == TabListMode.GRID) {
+                        sIsGridTabSwitcherShowing = true;
+                        mTabListCoordinator.positionHorizontalTab(mTabModelSelector.getCurrentTabId());
+                    }
                 }
 
                 @Override

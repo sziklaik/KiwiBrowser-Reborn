@@ -77,6 +77,7 @@ public class TabListCoordinator
     static final int MAX_SCREEN_WIDTH_MEDIUM_DP = 800;
     private final TabListMediator mMediator;
     private final TabListRecyclerView mRecyclerView;
+    private @Nullable PagerSnapHelper mHorizontalSnapHelper;
     private final SimpleRecyclerViewAdapter mAdapter;
     private final @TabListMode int mMode;
     private final Rect mThumbnailLocationOfCurrentTab = new Rect();
@@ -275,7 +276,8 @@ public class TabListCoordinator
                     int edge = Math.round(24 * context.getResources().getDisplayMetrics().density);
                     mRecyclerView.setPaddingRelative(edge, mRecyclerView.getPaddingTop(), edge,
                             mRecyclerView.getPaddingBottom());
-                    new PagerSnapHelper().attachToRecyclerView(mRecyclerView);
+                    mHorizontalSnapHelper = new PagerSnapHelper();
+                    mHorizontalSnapHelper.attachToRecyclerView(mRecyclerView);
                 } else if (overview && TabUiFeatureUtilities.usesStackedCards(style)) {
                     mRecyclerView.addItemDecoration(new ClassicStyleSwitcher());
                 }
@@ -428,6 +430,40 @@ public class TabListCoordinator
 
     void softCleanup() {
         mMediator.softCleanup();
+    }
+
+    /** Restore the selected page of the horizontal switcher on every open. */
+    void positionHorizontalTab(int tabId) {
+        PagerSnapHelper snap = mHorizontalSnapHelper;
+        if (snap == null || tabId == Tab.INVALID_TAB_ID) return;
+        LinearLayoutManager manager = (LinearLayoutManager) mRecyclerView.getLayoutManager();
+        int index = indexOfTab(tabId);
+        if (index != RecyclerView.NO_POSITION) manager.scrollToPositionWithOffset(index, 0);
+
+        // A restored RecyclerView can apply its saved offset after the initial scroll request.
+        // Resolve the tab ID again once cards are laid out, before the first visible frame.
+        // Remove the listener first so it never snaps back during a user's swipe.
+        mRecyclerView.getViewTreeObserver().addOnPreDrawListener(
+                new ViewTreeObserver.OnPreDrawListener() {
+                    @Override
+                    public boolean onPreDraw() {
+                        mRecyclerView.getViewTreeObserver().removeOnPreDrawListener(this);
+                        if (!mRecyclerView.isShown()
+                                || mRecyclerView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) {
+                            return true;
+                        }
+                        int position = indexOfTab(tabId);
+                        if (position == RecyclerView.NO_POSITION) return true;
+                        View card = manager.findViewByPosition(position);
+                        if (card == null) {
+                            manager.scrollToPositionWithOffset(position, 0);
+                            return false;
+                        }
+                        int[] delta = snap.calculateDistanceToFinalSnap(manager, card);
+                        if (delta != null && delta[0] != 0) mRecyclerView.scrollBy(delta[0], 0);
+                        return true;
+                    }
+                });
     }
 
     void prepareTabSwitcherView() {

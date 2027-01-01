@@ -415,6 +415,21 @@ def verify_cards(tree, name):
         raise AssertionError(f"Unexpected {name} card positions: {cards}")
 
 
+def verify_centered_card(tree, expected):
+    view = find(tree, "tab_list_view")
+    left, _, right, _ = bounds(tree, "tab_list_view")
+    for node in view.iter("node"):
+        if not node.get("resource-id", "").endswith("/card_view"):
+            continue
+        x1, _, x2, _ = map(int, re.findall(r"\d+", node.get("bounds")))
+        if abs(x1 + x2 - left - right) > 4:
+            continue
+        title = find(node, "tab_title")
+        if title is not None and expected in title.get("text", "").lower():
+            return
+    raise AssertionError(f"Expected {expected} in the center, got {tab_labels(tree)}")
+
+
 def check_tab_styles():
     require_offline_emulator()
     page = snapshot("tabs-start")
@@ -439,22 +454,21 @@ def check_tab_styles():
         if name != "default":
             page = switch_layout(page, title, name)
         overview = tap(page, "tab_switcher_button", "overview-" + name, 5)
-        labels = tab_labels(overview)
-        if "extensions" not in labels:
-            raise AssertionError(f"{name} lost the active tab: {labels}")
-        if name == "list":
-            bounds(overview, "end_button")
-        elif name == "horizontal":
+        if name == "horizontal":
+            verify_centered_card(overview, "extensions")
             # Swiping right moves to the previous tab and must not dismiss it.
             shell("input", "swipe", 195, 660, 955, 660, 380)
-            previous = snapshot("horizontal-previous", 3)
-            if "version" not in tab_labels(previous):
-                raise AssertionError("Could not swipe to the previous tab")
+            verify_centered_card(snapshot("horizontal-previous", 3), "version")
             shell("input", "swipe", 925, 660, 140, 660, 380)
-            if "extensions" not in tab_labels(snapshot("horizontal-next", 3)):
-                raise AssertionError("Could not swipe back to the active tab")
+            verify_centered_card(snapshot("horizontal-next", 3), "extensions")
         else:
-            verify_cards(overview, name)
+            labels = tab_labels(overview)
+            if "extensions" not in labels:
+                raise AssertionError(f"{name} lost the active tab: {labels}")
+            if name == "list":
+                bounds(overview, "end_button")
+            else:
+                verify_cards(overview, name)
         page = back(name + "-closed")
         bounds(page, "url_bar")
         print(f"Tab layout {name} passed", flush=True)
