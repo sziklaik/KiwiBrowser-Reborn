@@ -397,8 +397,10 @@ HTML
     test_settings site
     if [[ ${CHECK_SETTINGS:-false} == true ]]; then
       python3 ci/test-toolbar.py
-      check_app
+    else
+      CHECK_BOTTOM=true python3 ci/test-toolbar.py
     fi
+    check_app
   fi
   adb reverse --remove tcp:18791
   exit 0

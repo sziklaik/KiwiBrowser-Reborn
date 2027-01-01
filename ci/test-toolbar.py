@@ -459,6 +459,11 @@ def check_tab_styles():
         bounds(page, "url_bar")
         print(f"Tab layout {name} passed", flush=True)
 
+    check_bottom_toolbar(page)
+
+
+def check_bottom_toolbar(page):
+    require_offline_emulator()
     settings = open_settings(page, "bottom-settings")
     toolbar = tap(scroll_to(settings, "Toolbar", "bottom-scroll"), "Toolbar", "bottom")
     prompt = tap(toolbar, "Bottom toolbar", "bottom-prompt")
@@ -700,7 +705,10 @@ def main():
 
 
 if __name__ == "__main__":
-    if os.environ.get("CHECK_TAB_STYLES") == "true":
+    if os.environ.get("CHECK_BOTTOM") == "true":
+        require_offline_emulator()
+        check_bottom_toolbar(snapshot("bottom-start"))
+    elif os.environ.get("CHECK_TAB_STYLES") == "true":
         check_tab_styles()
     elif os.environ.get("CHECK_EXTENSION_ZIP") == "true":
         check_extension_zip()
