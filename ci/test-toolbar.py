@@ -461,6 +461,12 @@ def check_tab_styles():
             verify_centered_card(snapshot("horizontal-previous", 3), "version")
             shell("input", "swipe", 925, 660, 140, 660, 380)
             verify_centered_card(snapshot("horizontal-next", 3), "extensions")
+            # Leaving the overview with a different card centered is not a selection.
+            shell("input", "swipe", 195, 660, 955, 660, 380)
+            verify_centered_card(snapshot("horizontal-unselected", 3), "version")
+            active = back("horizontal-unselected-closed")
+            again = tap(active, "tab_switcher_button", "horizontal-reopen", 5)
+            verify_centered_card(again, "extensions")
         else:
             labels = tab_labels(overview)
             if "extensions" not in labels:
