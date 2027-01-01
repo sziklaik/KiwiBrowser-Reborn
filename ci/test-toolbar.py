@@ -455,18 +455,30 @@ def check_tab_styles():
             page = switch_layout(page, title, name)
         overview = tap(page, "tab_switcher_button", "overview-" + name, 5)
         if name == "horizontal":
-            verify_centered_card(overview, "extensions")
-            # Swiping right moves to the previous tab and must not dismiss it.
+            # Preserve the first failure, and collect subsequent pages too. This
+            # distinguishes an incorrect opening position from a failed swipe.
+            failures = []
+
+            def check_page(tree, expected, step):
+                try:
+                    verify_centered_card(tree, expected)
+                except AssertionError as error:
+                    failures.append(f"{step}: {error}")
+                print(f"{step} shows {tab_labels(tree)}", flush=True)
+
+            check_page(overview, "extensions", "opening")
             shell("input", "swipe", 195, 660, 955, 660, 380)
-            verify_centered_card(snapshot("horizontal-previous", 3), "version")
+            check_page(snapshot("horizontal-previous", 3), "version", "previous")
             shell("input", "swipe", 925, 660, 140, 660, 380)
-            verify_centered_card(snapshot("horizontal-next", 3), "extensions")
+            check_page(snapshot("horizontal-next", 3), "extensions", "next")
             # Leaving the overview with a different card centered is not a selection.
             shell("input", "swipe", 195, 660, 955, 660, 380)
-            verify_centered_card(snapshot("horizontal-unselected", 3), "version")
+            check_page(snapshot("horizontal-unselected", 3), "version", "unselected")
             active = back("horizontal-unselected-closed")
             again = tap(active, "tab_switcher_button", "horizontal-reopen", 5)
-            verify_centered_card(again, "extensions")
+            check_page(again, "extensions", "reopen")
+            if failures:
+                raise AssertionError(" / ".join(failures))
         else:
             labels = tab_labels(overview)
             if "extensions" not in labels:
