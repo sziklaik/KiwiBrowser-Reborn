@@ -557,6 +557,8 @@ def check_page_actions():
         raise AssertionError("Canonical URL did not replace the AMP URL")
     print("Explicit custom action and AMP page replacement passed", flush=True)
     check_desktop(direct)
+    if log.read_text().count("GET /clicked.txt ") != 1:
+        raise AssertionError("The toolbar action must run only on the explicit tap")
 
 
 def wait_for_web_node(tree, label, name):
