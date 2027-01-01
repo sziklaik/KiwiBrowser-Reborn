@@ -58,7 +58,10 @@ the Extensions shortcut. The test creates this ZIP on the runner.
 Use `[browser] [settings]` to repeat opening and dismissing the overflow
 menu and navigating to Settings on the new tab and Extensions pages.
 The same offline test checks the toolbar switches, the Privacy page, both
-theme backgrounds, URL focus and the long-press tab menu. It measures the
+theme backgrounds, URL focus and the long-press tab menu. After a theme
+change it checks the selected shortcut's label, opens its settings by
+long-pressing it, and navigates from the version page to Extensions with
+a tap. This tests that the icon still has both actions. It measures the
 right edge of the URL field with animator duration scale set to 10 on the
 disposable Pixel 5 emulator, then restores the previous scale.
 Use `[browser] [site]` to run the same checks against a loopback-only HTTP
@@ -82,10 +85,10 @@ The phone overview uses the tab management module for every style.
 **Default** and **Original** use a vertical stack. In **Horizontal**, swipe
 sideways to switch cards or vertically to close one. **Vertical** and
 **Grid** support groups. **List** shows compact rows. **Desktop** places a
-tab strip above the address bar and keeps the website user agent unchanged.
+tab strip above the address bar and keeps the site user agent unchanged.
 Choose a style under **Tab switcher** and relaunch to apply it.
 
-On the regular new-tab page, use **Add new website** to pin a shortcut. Long-press
+On the regular new-tab page, use `Add new website` to pin a shortcut. Long-press
 and release to edit or delete it, or drag to another shortcut to reorder.
 Site icons come from the local browser profile.
 
