@@ -25,6 +25,12 @@ public final class ToolbarSettings extends PreferenceFragmentCompat {
     bind("enable_voice_search", false, false);
     bind("enable_bottom_toolbar", false, true);
     bind("enable_overscroll_button", true, true);
+    if (TabSwitcherSettings.prefersDesktopTabStrip()) {
+      TwoStatePreference bottom = findPreference("enable_bottom_toolbar");
+      bottom.setEnabled(false);
+      bottom.setSummary(R.string.kiwi_tabs_bottom_hint);
+      findPreference("enable_overscroll_button").setEnabled(false);
+    }
   }
 
   private void bindToolbarVisibility() {

@@ -88,4 +88,16 @@
     <string name="kiwi_voice_hint">A gyorsgombhoz kapcsold be a hangalapú keresést a Toolbar menüben.</string>
     <string name="kiwi_manage_extensions">Bővítmények kezelése</string>
     <string name="kiwi_action_web_only">A művelethez nyiss meg egy weboldalt.</string>
+    <string name="kiwi_tabs_default">Alapértelmezett</string>
+    <string name="kiwi_tabs_original">Eredeti (függőleges, mint a régi Chromiumban)</string>
+    <string name="kiwi_tabs_horizontal">Vízszintes (mint a régi Chromiumban)</string>
+    <string name="kiwi_tabs_classic">Függőleges (lapcsoportokkal)</string>
+    <string name="kiwi_tabs_grid">Rács (lapcsoportokkal)</string>
+    <string name="kiwi_tabs_list">Lista</string>
+    <string name="kiwi_tabs_desktop">Asztali (lapsor, mint a számítógépen)</string>
+    <string name="kiwi_tabs_bottom_hint">Az asztali lapsor a felső eszköztárat használja.</string>
+    <string name="kiwi_add_website">Webhely hozzáadása</string>
+    <string name="kiwi_edit_website">Webhely szerkesztése</string>
+    <string name="kiwi_website_name">Webhely neve</string>
+    <string name="kiwi_invalid_website">Érvényes HTTP- vagy HTTPS-címet adj meg.</string>
 </resources>

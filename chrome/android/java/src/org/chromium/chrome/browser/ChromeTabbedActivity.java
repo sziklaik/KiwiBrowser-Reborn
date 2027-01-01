@@ -136,6 +136,7 @@ import org.chromium.chrome.browser.read_later.ReadingListUtils;
 import org.chromium.chrome.browser.reengagement.ReengagementNotificationController;
 import org.chromium.chrome.browser.search_engines.SearchEngineChoiceNotification;
 import org.chromium.chrome.browser.settings.SettingsLauncherImpl;
+import org.chromium.chrome.browser.settings.TabSwitcherSettings;
 import org.chromium.chrome.browser.share.crow.CrowButtonDelegateImpl;
 import org.chromium.chrome.browser.share.send_tab_to_self.SendTabToSelfAndroidBridge;
 import org.chromium.chrome.browser.suggestions.SuggestionsMetrics;
@@ -1761,6 +1762,21 @@ public class ChromeTabbedActivity extends ChromeActivity<ChromeActivityComponent
                 // TODO(sinansahin): This currently only checks for incognito extras in the intent.
                 // We should make it more robust by using more signals.
                 IntentHandler.hasAnyIncognitoExtra(getIntent().getExtras()), mBackPressManager);
+    }
+
+    // Keep the layout fixed until relaunch. AsyncInitializationActivity uses
+    // this both to select sw600dp resources and to detect display changes.
+    // The real window width, density and the site's user agent stay unchanged.
+    private Boolean mUseDesktopTabStrip;
+
+    @Override
+    protected int getCurrentSmallestScreenWidth(Context context) {
+        int width = super.getCurrentSmallestScreenWidth(context);
+        if (mUseDesktopTabStrip == null) {
+            mUseDesktopTabStrip = TabSwitcherSettings.prefersDesktopTabStrip();
+        }
+        return mUseDesktopTabStrip ? Math.max(width, DeviceFormFactor.MINIMUM_TABLET_WIDTH_DP)
+                                   : width;
     }
 
     @Override

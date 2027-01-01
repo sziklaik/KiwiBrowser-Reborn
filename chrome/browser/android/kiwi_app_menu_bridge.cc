@@ -27,6 +27,7 @@
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extension_util.h"
 #include "extensions/common/extension.h"
+#include "extensions/common/extension_urls.h"
 #include "extensions/common/manifest.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -174,7 +175,8 @@ static jboolean JNI_AppMenuBridge_RunUserAction(
     const JavaParamRef<jstring> &jscript) {
   auto *tab = WebContents::FromJavaWebContents(jtab);
   auto *frame = KiwiWebFrame(tab);
-  if (!frame || tab->GetVisibility() != content::Visibility::VISIBLE)
+  if (!frame || tab->GetVisibility() != content::Visibility::VISIBLE ||
+      extension_urls::IsWebstoreOrigin(frame->GetLastCommittedOrigin()))
     return false;
   auto script = base::android::ConvertJavaStringToUTF16(env, jscript);
   if (script.empty() || script.size() > 65536)
@@ -207,24 +209,59 @@ static void JNI_AppMenuBridge_ApplyPagePreferences(
       document.head.appendChild(meta);
     }
     if (meta && meta.content !== 'width=1024') meta.content = 'width=1024';
+    return;
   }
 
+  // Prefer an article's canonical URL only on an identified AMP document.
+  // Search results can appear after page load. Handle the activated anchor
+  // without scanning the whole document on every DOM change.
+  const site = h => h.replace(/^(?:www|amp|m)\./, '');
+  const cachedHost = url => {
+    let path;
+    if (url.hostname.endsWith('.cdn.ampproject.org')) {
+      path = url.pathname.match(/^\/c\/(?:s\/)?([^/]+)\//);
+    } else if (url.hostname === 'www.google.com' || url.hostname === 'www.bing-amp.com') {
+      path = url.pathname.match(/^\/amp\/(?:s\/)?([^/]+)\//);
+    }
+    return path && path[1];
+  };
+  const samePublisher = (from, to) => {
+    if (to.username || to.password) return false;
+    if (to.protocol !== 'https:' &&
+        !(from.protocol === 'http:' && to.protocol === 'http:')) return false;
+    const cached = cachedHost(from);
+    if (cached) return cached === to.host && to.protocol === 'https:';
+    return site(from.hostname) === site(to.hostname) && from.port === to.port;
+  };
+  if (avoidAmp && !window.kiwiAmpLink && /(^|\.)google\.com$/.test(host)) {
+    window.kiwiAmpLink = event => {
+      if (!event.isTrusted) return;
+      const link = event.target.closest && event.target.closest('a[data-amp-cur]');
+      if (!link || !link.href) return;
+      try {
+        const original = new URL(link.href);
+        const direct = new URL(link.getAttribute('data-amp-cur'));
+        if (!samePublisher(original, direct)) return;
+        link.href = direct.href;
+        link.removeAttribute('data-amp-cur');
+        link.removeAttribute('data-amp');
+      } catch (_) { /* Keep the original result. */ }
+    };
+    document.addEventListener('click', window.kiwiAmpLink, true);
+  } else if (!avoidAmp && window.kiwiAmpLink) {
+    document.removeEventListener('click', window.kiwiAmpLink, true);
+    delete window.kiwiAmpLink;
+  }
   if (avoidAmp && !window.kiwiRedirected &&
       (root.hasAttribute('amp') || root.hasAttribute('\u26a1') ||
-       document.querySelector('style[amp-boilerplate]'))) {
+       document.querySelector('style[amp-boilerplate]') || cachedHost(location))) {
     const link = document.querySelector('link[rel~="canonical" i][href]');
-    if (link) {
+    const nav = performance.getEntriesByType('navigation')[0];
+    if (link && nav && nav.type !== 'back_forward' && !nav.redirectCount) {
       try {
         const url = new URL(link.href);
         const here = new URL(location.href);
-        const site = h => h.replace(/^(?:www|amp|m)\./, '');
-        const cached = host.endsWith('.cdn.ampproject.org') &&
-            location.pathname.match(/^\/c\/(?:s\/)?([^/]+)\//);
-        const publisher = (site(url.hostname) === site(host) && url.port === here.port) ||
-            (cached && cached[1] === url.host && url.protocol === 'https:');
-        const web = url.protocol === 'https:' ||
-            (url.protocol === 'http:' && here.protocol === 'http:');
-        if (web && publisher && !url.username && !url.password &&
+        if (samePublisher(here, url) &&
             url.origin + url.pathname + url.search !== here.origin + here.pathname + here.search &&
             document.referrer !== here.href && document.referrer !== url.href) {
           window.kiwiRedirected = true;

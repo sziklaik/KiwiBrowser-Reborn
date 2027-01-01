@@ -2612,7 +2612,7 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
                 } catch (Exception e) {
                 }
                 if (!hasTranslated) {
-                    LoadUrlParams loadUrlParams = new LoadUrlParams("http://translate.google.com/translate?sl=auto&tl=auto&u=" + Uri.encode(url));
+                    LoadUrlParams loadUrlParams = new LoadUrlParams("https://translate.google.com/translate?sl=auto&tl=auto&u=" + Uri.encode(url));
                     currentTab.loadUrl(loadUrlParams);
                 }
               } else if (ContextUtils.getAppSharedPreferences().getString("active_translator", "").equals("Yandex")) {

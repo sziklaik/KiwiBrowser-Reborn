@@ -22,6 +22,7 @@ check() {
     grep -Fq 'kiwi_java_resources = [' chrome/android/chrome_java_resources.gni
     grep -Fq 'chrome_public_apk_or_module_tmpl("chrome_public_apk")' chrome/android/BUILD.gn
     python3 ci/check_inputs.py "$repo"
+    if command -v node >/dev/null; then node ci/test-page-preferences.js; fi
     python3 -c 'import ast; ast.parse(open("ci/gclient").read())'
     echo "Kiwi overlay targets Chromium $version ($chromium)"
 }
@@ -78,6 +79,8 @@ overlay() {
     git -C "$src" apply "$repo/ci/android-touch-cancel.patch"
     git -C "$src" apply "$repo/ci/android-toolbar.patch"
     git -C "$src" apply "$repo/ci/android-parity.patch"
+    git -C "$src" apply "$repo/ci/android-webstore.patch"
+    git -C "$src" apply "$repo/ci/android-tiles.patch"
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }

@@ -115,7 +115,7 @@ index 4c31278..f3837ae 100644
              try (StrictModeContext ignored = StrictModeContext.allowDiskWrites()) {
 -                SharedPreferencesManager.getInstance().writeBooleanUnchecked("is_tablet", DeviceFormFactor.isTablet());
 +                ContextUtils.getAppSharedPreferences().edit()
-+                        .putBoolean("is_tablet", DeviceFormFactor.isTablet()).apply();
++                        .putBoolean("is_tablet", isTablet()).apply();
                  TraceEvent.begin("setContentView(R.layout.main)");
 -                if (ContextUtils.getAppSharedPreferences().getBoolean("enable_bottom_toolbar", false)) {
 -                    setContentView(R.layout.main_bottombar);
@@ -126,12 +126,13 @@ index 4c31278..f3837ae 100644
                  TraceEvent.end("setContentView(R.layout.main)");
                  if (getControlContainerLayoutId() != ActivityUtils.NO_RESOURCE_ID) {
                      ViewStub toolbarContainerStub =
-@@ -804,6 +803,19 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
+@@ -804,6 +803,20 @@ public abstract class ChromeActivity<C extends ChromeActivityComponent>
          mRootUiCoordinator.getStatusBarColorController().updateStatusBarColor();
 
          ViewGroup rootView = (ViewGroup) getWindow().getDecorView().getRootView();
 +        // The normal and pre-inflated tabbed layouts both use the same container.
 +        if (getControlContainerLayoutId() == R.layout.control_container
++                && !org.chromium.chrome.browser.settings.TabSwitcherSettings.prefersDesktopTabStrip()
 +                && ContextUtils.getAppSharedPreferences().getBoolean(
 +                        "enable_bottom_toolbar", false)) {
 +            View controls = rootView.findViewById(R.id.control_container);

@@ -130,4 +130,16 @@
     <string name="kiwi_voice_hint">Enable Voice search in Toolbar to use this shortcut.</string>
     <string name="kiwi_manage_extensions">Manage extensions</string>
     <string name="kiwi_action_web_only">Open a web page to use this shortcut.</string>
+    <string name="kiwi_tabs_default">Default</string>
+    <string name="kiwi_tabs_original">Original (vertical, same as old Chromium)</string>
+    <string name="kiwi_tabs_horizontal">Horizontal (same as old Chromium)</string>
+    <string name="kiwi_tabs_classic">Vertical (supports tab groups)</string>
+    <string name="kiwi_tabs_grid">Grid (supports tab groups)</string>
+    <string name="kiwi_tabs_list">List</string>
+    <string name="kiwi_tabs_desktop">Desktop (like on a computer)</string>
+    <string name="kiwi_tabs_bottom_hint">The desktop tab strip uses the top toolbar.</string>
+    <string name="kiwi_add_website">Add new website</string>
+    <string name="kiwi_edit_website">Edit website</string>
+    <string name="kiwi_website_name">Website name</string>
+    <string name="kiwi_invalid_website">Enter a valid HTTP or HTTPS address.</string>
 </resources>

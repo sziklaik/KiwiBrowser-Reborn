@@ -30,6 +30,7 @@ namespace extension_urls {
 // the calls below rather than using one of these constants directly, since
 // the active extensions embedder may provide its own webstore URLs.
 extern const char kChromeWebstoreBaseURL[];
+extern const char kNewChromeWebstoreBaseURL[];
 extern const char kChromeWebstoreUpdateURL[];
 
 // Returns the URL prefix for the extension/apps gallery. Can be set via the
@@ -37,8 +38,11 @@ extern const char kChromeWebstoreUpdateURL[];
 // slash. Do not use this as a prefix/extent for the store.
 GURL GetWebstoreLaunchURL();
 
-// Returns the URL to the extensions category on the Web Store. This is
-// derived from GetWebstoreLaunchURL().
+// The standalone store is a protected origin, not a component hosted app.
+GURL GetNewWebstoreLaunchURL();
+bool IsWebstoreOrigin(const url::Origin& origin);
+
+// Returns the URL to the extensions category on the Web Store.
 std::string GetWebstoreExtensionsCategoryURL();
 
 // Returns the URL prefix for an item in the extension/app gallery. This URL

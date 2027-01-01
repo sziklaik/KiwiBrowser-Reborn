@@ -1,0 +1,19 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageLayout.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageLayout.java
+index a00ab4a..30c37b3 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageLayout.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageLayout.java
+@@ -227,6 +227,14 @@ public class NewTabPageLayout extends LinearLayout implements VrModeObserver {
+
+         initializeMostVisitedTilesCoordinator(profile, lifecycleDispatcher, tileGroupDelegate,
+                 touchEnabledDelegate, isScrollableMvtEnabled(), searchProviderIsGoogle);
++        if (!mIsIncognito) {
++            KiwiSiteTiles pinned = new KiwiSiteTiles(activity, profile,
++                    url -> manager.getNativePageHost().loadUrl(new LoadUrlParams(url), false),
++                    () -> mSnapshotTileGridChanged = true);
++            addView(pinned, indexOfChild(mMvTilesContainerLayout),
++                    new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
++            manager.addDestructionObserver(pinned::destroy);
++        }
+         initializeSearchBoxBackground();
+         initializeSearchBoxTextView();
+         initializeVoiceSearchButton();

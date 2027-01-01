@@ -27,6 +27,7 @@ bool IsSourceFromAnExtension(const std::u16string& source) {
 namespace extension_urls {
 
 const char kChromeWebstoreBaseURL[] = "https://chrome.google.com/webstore";
+const char kNewChromeWebstoreBaseURL[] = "https://chromewebstore.google.com/";
 const char kChromeWebstoreUpdateURL[] =
     "https://clients2.google.com/service/update2/crx";
 
@@ -41,12 +42,21 @@ GURL GetWebstoreLaunchURL() {
 // GURLs.
 // TODO(devlin): Try to use GURL methods like Resolve instead of string
 // concatenation.
+GURL GetNewWebstoreLaunchURL() {
+  return GURL(kNewChromeWebstoreBaseURL);
+}
+
+bool IsWebstoreOrigin(const url::Origin& origin) {
+  return origin.IsSameOriginWith(GetWebstoreLaunchURL()) ||
+         origin.IsSameOriginWith(GetNewWebstoreLaunchURL());
+}
+
 std::string GetWebstoreExtensionsCategoryURL() {
-  return GetWebstoreLaunchURL().spec() + "/category/extensions";
+  return GetNewWebstoreLaunchURL().spec() + "category/extensions";
 }
 
 std::string GetWebstoreItemDetailURLPrefix() {
-  return GetWebstoreLaunchURL().spec() + "/detail/";
+  return GetNewWebstoreLaunchURL().spec() + "detail/";
 }
 
 GURL GetWebstoreItemJsonDataURL(const std::string& extension_id) {

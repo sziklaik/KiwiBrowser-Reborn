@@ -1,0 +1,115 @@
+diff --git a/chrome/common/extensions/api/_api_features.json b/chrome/common/extensions/api/_api_features.json
+index fa0b9eb..873d1cc 100644
+--- a/chrome/common/extensions/api/_api_features.json
++++ b/chrome/common/extensions/api/_api_features.json
+@@ -957,9 +957,9 @@
+     // given the blessed_extension denomination. Confusing.
+     "contexts": ["blessed_extension"]
+   }, {
+-    "channel": "dev",
++    "channel": "stable",
+     "contexts": ["web_page"],
+-    "matches": ["https://webstore.google.com/*"],
++    "matches": ["https://chromewebstore.google.com:443/*"],
+     "feature_flag": "NewWebstoreDomain"
+   }],
+   "webviewTag": {
+diff --git a/chrome/common/extensions/chrome_extensions_client.cc b/chrome/common/extensions/chrome_extensions_client.cc
+index f7b8a68..0877127 100644
+--- a/chrome/common/extensions/chrome_extensions_client.cc
++++ b/chrome/common/extensions/chrome_extensions_client.cc
+@@ -148,7 +148,8 @@ bool ChromeExtensionsClient::IsScriptableURL(
+   // TODO(erikkay): This seems like the wrong test.  Shouldn't we we testing
+   // against the store app extent?
+   GURL store_url(extension_urls::GetWebstoreLaunchURL());
+-  if (url.DomainIs(store_url.host())) {
++  if (url.DomainIs(store_url.host()) ||
++      url.DomainIs(extension_urls::GetNewWebstoreLaunchURL().host())) {
+     if (error)
+       *error = manifest_errors::kCannotScriptGallery;
+     return false;
+diff --git a/extensions/browser/api/web_request/web_request_permissions.cc b/extensions/browser/api/web_request/web_request_permissions.cc
+index 2397555..8616b67 100644
+--- a/extensions/browser/api/web_request/web_request_permissions.cc
++++ b/extensions/browser/api/web_request/web_request_permissions.cc
+@@ -29,6 +29,8 @@
+ #include "services/network/public/mojom/fetch_api.mojom-shared.h"
+ #include "third_party/blink/public/common/loader/resource_type_util.h"
+ #include "url/gurl.h"
++#include "url/origin.h"
++#include "url/scheme_host_port.h"
+
+ using extensions::PermissionsData;
+
+@@ -280,6 +282,14 @@ bool WebRequestPermissions::HideRequest(
+     }
+   }
+
++  // The standalone Web Store has no hosted-app ID. Protect its subresources
++  // as well, including requests made by a sandboxed child of the store.
++  if (request.initiator &&
++      request.initiator->GetTupleOrPrecursorTupleIfOpaque() ==
++          url::SchemeHostPort(extension_urls::GetNewWebstoreLaunchURL())) {
++    return true;
++  }
++
+   // Hide requests from the Chrome WebStore App.
+   if (!is_request_from_browser &&
+       permission_helper->process_map()->Contains(extensions::kWebStoreAppId,
+@@ -332,7 +342,8 @@ bool WebRequestPermissions::HideRequest(
+
+   // Safebrowsing and Chrome Webstore URLs are always protected, i.e. also
+   // for requests from common renderers.
+-  if (extension_urls::IsWebstoreUpdateUrl(url) ||
++  if (url.DomainIs(extension_urls::GetNewWebstoreLaunchURL().host()) ||
++      extension_urls::IsWebstoreUpdateUrl(url) ||
+       extension_urls::IsBlocklistUpdateUrl(url) ||
+       extension_urls::IsSafeBrowsingUrl(url::Origin::Create(url),
+                                         url.path_piece()) ||
+diff --git a/extensions/common/api/_api_features.json b/extensions/common/api/_api_features.json
+index bb5bae5..60a2af9 100644
+--- a/extensions/common/api/_api_features.json
++++ b/extensions/common/api/_api_features.json
+@@ -287,9 +287,9 @@
+       "chrome://settings/*"
+     ]
+   }, {
+-    "channel": "dev",
++    "channel": "stable",
+     "contexts": ["web_page"],
+-    "matches": ["https://webstore.google.com/*"],
++    "matches": ["https://chromewebstore.google.com:443/*"],
+     "feature_flag": "NewWebstoreDomain"
+   }],
+   "management.getPermissionWarningsByManifest": {
+diff --git a/extensions/common/permissions/permissions_data.cc b/extensions/common/permissions/permissions_data.cc
+index dfdc574..2319355 100644
+--- a/extensions/common/permissions/permissions_data.cc
++++ b/extensions/common/permissions/permissions_data.cc
+@@ -15,6 +15,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/extension_urls.h"
+ #include "extensions/common/extensions_client.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_constants.h"
+@@ -522,8 +523,7 @@ bool PermissionsData::CanCaptureVisiblePage(
+     // sufficient.
+     if ((origin_url.SchemeIs(url::kHttpScheme) ||
+          origin_url.SchemeIs(url::kHttpsScheme)) &&
+-        !origin.IsSameOriginWith(
+-            ExtensionsClient::Get()->GetWebstoreBaseURL())) {
++        !extension_urls::IsWebstoreOrigin(origin)) {
+       return true;
+     }
+   }
+@@ -559,7 +559,7 @@ bool PermissionsData::CanCaptureVisiblePage(
+       origin_url.SchemeIs(kExtensionScheme) ||
+       // Note: The origin of a data: url is empty, so check the url itself.
+       document_url.SchemeIs(url::kDataScheme) ||
+-      origin.IsSameOriginWith(ExtensionsClient::Get()->GetWebstoreBaseURL());
++      extension_urls::IsWebstoreOrigin(origin);
+
+   if (!allowed_with_active_tab) {
+     if (error)

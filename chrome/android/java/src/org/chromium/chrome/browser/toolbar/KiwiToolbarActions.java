@@ -38,7 +38,7 @@ public final class KiwiToolbarActions implements ButtonDataProvider {
     new KiwiToolbarActions(activity, slot, AdaptiveToolbarButtonVariant.HAND,
         R.drawable.btn_toolbar_hand, R.string.kiwi_action_hand, false);
     new KiwiToolbarActions(activity, slot, AdaptiveToolbarButtonVariant.CUSTOM,
-        R.drawable.permission_javascript, R.string.kiwi_action_custom, true);
+        R.drawable.kiwi_custom_action, R.string.kiwi_action_custom, true);
   }
 
   private KiwiToolbarActions(ChromeTabbedActivity activity, AdaptiveToolbarButtonController slot,
@@ -72,7 +72,14 @@ public final class KiwiToolbarActions implements ButtonDataProvider {
         break;
       case AdaptiveToolbarButtonVariant.HAND:
         View toolbar = activity.findViewById(R.id.toolbar);
-        if (toolbar instanceof ToolbarPhone) ((ToolbarPhone) toolbar).openOverscroll();
+        if (toolbar instanceof ToolbarPhone) {
+          ((ToolbarPhone) toolbar).openOverscroll();
+        } else {
+          View content = tab.getView();
+          if (content == null) return;
+          float y = content.getTranslationY() > 0 ? 0 : content.getHeight() * 0.42f;
+          content.animate().translationY(y).setDuration(500).start();
+        }
         break;
       case AdaptiveToolbarButtonVariant.EXTENSIONS:
         extensions(activity, tab);

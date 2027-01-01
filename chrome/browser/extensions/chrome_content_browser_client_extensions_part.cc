@@ -499,6 +499,14 @@ bool ChromeContentBrowserClientExtensionsPart::
   if (!registry)
     return false;
 
+  // chromewebstore.google.com is not part of the legacy hosted app. Break
+  // opener relationships when entering or leaving its isolated origin.
+  const GURL store = extension_urls::GetNewWebstoreLaunchURL();
+  if (url::Origin::Create(current_effective_url).IsSameOriginWith(store) !=
+      url::Origin::Create(destination_effective_url).IsSameOriginWith(store)) {
+    return true;
+  }
+
   // We must use a new BrowsingInstance (forcing a process swap and disabling
   // scripting by existing tabs) if one of the URLs corresponds to the Chrome
   // Web Store hosted app, and the other does not.
@@ -562,6 +570,7 @@ std::vector<url::Origin> ChromeContentBrowserClientExtensionsPart::
   // Require a dedicated process for the webstore origin.  See
   // https://crbug.com/939108.
   list.push_back(url::Origin::Create(extension_urls::GetWebstoreLaunchURL()));
+  list.push_back(url::Origin::Create(extension_urls::GetNewWebstoreLaunchURL()));
 
   return list;
 }

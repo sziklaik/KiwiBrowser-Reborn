@@ -174,7 +174,8 @@ export class ExtensionsToolbarElement extends ExtensionsToolbarElementBase {
   }
 
   private openExtensionsWebStore_() {
-    window.open("https://chrome.google.com/webstore/category/extensions");
+    window.open('https://chromewebstore.google.com/category/extensions',
+                '_blank', 'noopener');
   }
 
   private onPackTap_() {

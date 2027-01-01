@@ -33,37 +33,43 @@
         android:id="@+id/radio_button_default"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:primaryText="@string/main_menu_translate" />
+        app:primaryText="@string/kiwi_tabs_default" />
 
     <org.chromium.components.browser_ui.widget.RadioButtonWithDescription
         android:id="@+id/radio_button_original"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:primaryText="@string/main_menu_translate" />
+        app:primaryText="@string/kiwi_tabs_original" />
 
     <org.chromium.components.browser_ui.widget.RadioButtonWithDescription
         android:id="@+id/radio_button_horizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:primaryText="@string/main_menu_translate" />
+        app:primaryText="@string/kiwi_tabs_horizontal" />
 
     <org.chromium.components.browser_ui.widget.RadioButtonWithDescription
         android:id="@+id/radio_button_classic"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:primaryText="@string/main_menu_translate" />
+        app:primaryText="@string/kiwi_tabs_classic" />
 
     <org.chromium.components.browser_ui.widget.RadioButtonWithDescription
         android:id="@+id/radio_button_grid"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:primaryText="@string/main_menu_translate" />
+        app:primaryText="@string/kiwi_tabs_grid" />
 
     <org.chromium.components.browser_ui.widget.RadioButtonWithDescription
         android:id="@+id/radio_button_list"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:primaryText="@string/main_menu_translate" />
+        app:primaryText="@string/kiwi_tabs_list" />
+
+    <org.chromium.components.browser_ui.widget.RadioButtonWithDescription
+        android:id="@+id/radio_button_desktop"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:primaryText="@string/kiwi_tabs_desktop" />
 
   </org.chromium.components.browser_ui.widget.RadioButtonWithDescriptionLayout>
 </LinearLayout>

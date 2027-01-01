@@ -84,8 +84,9 @@
         hidden$="[[!shouldShowEmptyItemsMessage_(
             apps.length, extensions.length)]]">
       <span on-click="onNoExtensionsTap_">
-            You can find extensions on <a href="https://www.google.com/search?q=Chrome+Extensions">Google</a>
-            <br />You can also load a .crx, .zip or .user.js file
+        <a href="https://chromewebstore.google.com/category/extensions"
+            target="_blank" rel="noopener">$i18n{openChromeWebStore}</a>
+        <br>You can also load a .crx, .zip or .user.js file
       </span>
     </div>
     <div id="no-search-results" class="empty-list-message"
