@@ -65,3 +65,28 @@ Use `[browser] [touch]` to test navigation while two fingers are down. A
 disposable instrumentation APK drives the emulator. It targets only itself.
 The offline fixture navigates to a second local document on the second
 pointer down. Neither the fixture nor the UI driver is part of the browser.
+
+## Kiwi UI and page behavior
+
+Settings has separate **Toolbar** and **Toolbar shortcut** screens. The latter
+selects a built-in action or a named script. Only an explicit tap runs a
+script on the visible HTTP(S) page. The script can change that page's DOM,
+but runs in a separate world from the site's own JavaScript. Browser,
+extension and Web Store documents do not accept these actions.
+
+Under **Tab switcher**, select **Desktop** and relaunch to put a tab strip
+above the address bar. This keeps the website user agent unchanged. On the
+regular new-tab page, use **Add new website** to pin a shortcut. Long-press
+and release to edit or delete it, or drag to another shortcut to reorder.
+Site icons come from the local browser profile.
+
+Use **Accessibility** for text reflow and **Privacy and security** for AMP
+handling and incognito protection. Reflow is off by default. Incognito
+protection remains on by default for upgrades. AMP handling uses a matching
+publisher's canonical URL and leaves ordinary pages alone.
+
+Run `node ci/test-page-preferences.js` to test the page helper without a network.
+The emulator combination `[browser] [site] [settings]` adds a loopback site
+tile, opens it, checks a custom action and a canonical AMP navigation,
+then checks the desktop strip after a restart. The Android emulator is
+offline throughout these UI checks. They do not install store extensions.
