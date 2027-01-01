@@ -192,7 +192,7 @@ def check_focus(tree):
     return tree
 
 
-def main():
+def require_offline_emulator():
     if (
         os.environ.get("ANDROID_SERIAL") != "emulator-5554"
         or shell("getprop", "ro.kernel.qemu") != "1"
@@ -200,11 +200,155 @@ def main():
         raise RuntimeError("Only run on the disposable startup AVD")
     if shell("settings", "get", "global", "airplane_mode_on") != "1":
         raise RuntimeError("Expected the offline browser test")
-    menu = tap(snapshot("start"), "menu_button", "menu")
-    settings = tap(scroll_to(menu, "Settings", "more"), "Settings", "settings", 5)
+
+
+def open_settings(tree, name):
+    menu = tap(tree, "menu_button", name + "-menu")
+    return tap(scroll_to(menu, "Settings", name + "-more"), "Settings", name, 5)
+
+
+def checked(tree, title):
+    # A preference title and its checkbox are siblings in different containers.
+    node = find(tree, title)
+    rows = {child: parent for parent in tree.iter() for child in parent}
+    while node is not None:
+        controls = [n for n in node.iter("node") if n.get("checkable") == "true"]
+        if len(controls) == 1:
+            return controls[0].get("checked") == "true"
+        if len(controls) > 1:
+            break
+        node = rows.get(node)
+    raise AssertionError(f"No checkbox for {title}")
+
+
+def check_shortcuts(settings):
+    label = "Toolbar shortcut"
+    options = tap(scroll_to(settings, label, "shortcuts"), label, "choices")
+    for title in (
+        "Based on your usage",
+        "New tab",
+        "Share",
+        "Voice search",
+        "Translate",
+        "Add to bookmarks",
+        "Extensions",
+        "Reachability",
+        "Create action",
+    ):
+        options = scroll_to(options, title, "choices-more")
+    tap(options, "Extensions", "selected")
+    settings = back("settings-shortcut")
+    access = tap(scroll_to(settings, "Accessibility", "access"), "Accessibility", "access")
+    rewrap = "Text rewrap / reflow"
+    access = scroll_to(access, rewrap, "rewrap")
+    if checked(access, rewrap):
+        raise AssertionError("Reflow should be opt-in")
+    if not checked(tap(access, rewrap, "rewrap-enabled"), rewrap):
+        raise AssertionError("Reflow switch did not change")
+    settings = back("settings-rewrap")
+    access = tap(settings, "Accessibility", "access-again")
+    if not checked(scroll_to(access, rewrap, "rewrap-again"), rewrap):
+        raise AssertionError("Reflow switch was not saved")
+    return back("settings-access")
+
+
+def verify_shortcut(tree, expected):
+    shortcut = find(tree, "optional_toolbar_button")
+    if shortcut is None or expected != shortcut.get("content-desc"):
+        raise AssertionError(f"Expected active toolbar shortcut {expected}")
+    if shortcut.get("enabled") != "true":
+        raise AssertionError("Shortcut disabled")
+
+
+def save_fields(editor, values, prefix):
+    for index, value in enumerate(values):
+        fields = [
+            node for node in editor.iter("node")
+            if node.get("class") == "android.widget.EditText" and node.get("package") == PACKAGE
+        ]
+        if len(fields) != 2:
+            raise AssertionError("Missing form fields")
+        left, top, right, bottom = map(int, re.findall(r"\d+", fields[index].get("bounds")))
+        shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
+        time.sleep(1)
+        shell("input", "text", value)
+        editor = snapshot(f"{prefix}-editor-{index}")
+    return tap(editor, "button1", prefix + "-saved")
+
+
+def check_desktop(tree):
+    settings = open_settings(tree, "tab-settings")
+    tab_options = tap(scroll_to(settings, "Tab switcher", "tab-choices"),
+                      "Tab switcher", "switchers")
+    desktop = "Desktop (like on a computer)"
+    tab_options = scroll_to(tab_options, desktop, "switchers-more")
+    prompt = tap(tab_options, desktop, "desktop-selected")
+    tap(prompt, "button2", "desktop-later")
+    # Restart the disposable AVD's test browser while retaining the settings.
+    shell("am", "force-stop", PACKAGE)
+    subprocess.run(
+        ["adb", "shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+         "-c", "android.intent.category.LAUNCHER", "-p", PACKAGE],
+        timeout=60, check=True,
+    )
+    tablet = snapshot("desktop-restart", 18)
+    bounds(tablet, "url_bar")
+    bounds(tablet, "menu_button")
+    _, container_top, _, container_bottom = bounds(tablet, "control_container")
+    _, top, _, bottom = bounds(tablet, "toolbar")
+    if top - container_top < 60 or container_bottom - container_top < 1.4 * (bottom - top):
+        raise AssertionError("Missing tab strip above the address bar")
+    print("Desktop tab strip survived a cold restart", flush=True)
+
+
+def check_site_tile():
+    require_offline_emulator()
+    page = snapshot("tile-home")
+    editor = tap(page, "Add new website", "tile-editor")
+    saved = save_fields(editor, ("KiwiSite", "http://127.0.0.1:18791/"), "tile")
+    label = "KiwiSite" if find(saved, "KiwiSite") is not None else "KiwiSite, 127.0.0.1"
+    tap(saved, label, "tile-navigation", 6)
+
+
+def check_page_actions():
+    require_offline_emulator()
+    log = OUT / "fixture.log"
+    settings = open_settings(snapshot("site"), "site-settings")
+    label = "Toolbar shortcut"
+    options = tap(scroll_to(settings, label, "site-scroll"), label, "site-choices")
+    create = "Create action"
+    editor = tap(scroll_to(options, create, "site-create"), create, "editor")
+    choices = save_fields(editor, ("Marker", "document.body.textContent=739139"), "script")
+    scroll_to(choices, "Marker", "new-action")
+    back("back-to-settings")
+    page = back("site-return")
+    verify_shortcut(page, "Custom action")
+    if "GET /clicked.txt " in log.read_text():
+        raise AssertionError("Action ran before the tap")
+    page = tap(page, "optional_toolbar_button", "site-clicked", 4)
+    if not re.search(r'GET /clicked\.txt HTTP/\S+" 200', log.read_text()):
+        raise AssertionError("The page did not observe the explicit toolbar action")
+    tap(page, "url_bar", "input-amp")
+    shell("input", "text", "http://127.0.0.1:18791/amp.html")
+    shell("input", "keyevent", "KEYCODE_ENTER")
+    direct = snapshot("canonical", 10)
+    requests = log.read_text()
+    if requests.count("GET /amp.html ") != 1 or requests.count("GET /article.html ") != 1:
+        raise AssertionError("Expected one AMP visit and one canonical navigation")
+    url = find(direct, "url_bar")
+    if url is None or "/article.html" not in url.get("text", ""):
+        raise AssertionError("Canonical URL did not replace the AMP URL")
+    print("Explicit custom action and AMP page replacement passed", flush=True)
+    check_desktop(direct)
+
+
+def main():
+    require_offline_emulator()
+    settings = open_settings(snapshot("start"), "settings")
     settings = scroll_to(settings, "Toolbar", "appearance")
     controls = tap(settings, "Toolbar", "controls")
     for title in (
+        "Do not delete address bar content",
         "Toolbar always on screen",
         "Tab switcher long click menu",
         "Swipe-up to open tab switcher",
@@ -213,7 +357,8 @@ def main():
     ):
         bounds(controls, title)
     tap(controls, "Tab switcher long click menu", "long-press-enabled")
-    settings = scroll_to(back("settings-again"), "Theme", "appearance-again")
+    settings = check_shortcuts(back("settings-again"))
+    settings = scroll_to(settings, "Theme", "appearance-again")
     themes = tap(settings, "Theme", "themes")
     light = tap(
         themes, "light" if find(themes, "light") is not None else "Light", "light", 5
@@ -227,8 +372,18 @@ def main():
     bounds(settings, "Clear browsing data")
     privacy = tap(settings, "Privacy and security", "privacy", 4)
     bounds(privacy, "Close all tabs")
+    for title in ("Protect incognito windows", "Remove AMP"):
+        if not checked(privacy, title):
+            raise AssertionError(f"Unexpected initial setting for {title}")
+        disabled = tap(privacy, title, title.split()[0] + "-off")
+        if checked(disabled, title):
+            raise AssertionError(f"Could not disable {title}")
+        privacy = tap(disabled, title, title.split()[0] + "-on")
+        if not checked(privacy, title):
+            raise AssertionError(f"Could not re-enable {title}")
     back("back-to-main")
     browser = back("dark-browser")
+    verify_shortcut(browser, "Extensions")
     check_surface(browser, "toolbar", True, 0.12)
     browser = check_focus(browser)
     x1, y1, x2, y2 = bounds(browser, "tab_switcher_button")
@@ -237,8 +392,17 @@ def main():
     popup = snapshot("long-press")
     bounds(popup, "New tab")
     bounds(popup, "New Incognito tab")
-    print("Light/dark surfaces, URL focus, privacy and tab menu passed")
+    browser = back("popup-closed")
+    verify_shortcut(browser, "Extensions")
+    opened = tap(browser, "optional_toolbar_button", "shortcut-extensions", 8)
+    bounds(opened, "devMode")
+    print("Toolbar, shortcut, reflow, light/dark, URL focus, privacy and tab menu passed")
 
 
 if __name__ == "__main__":
-    main()
+    if os.environ.get("CHECK_TILE") == "true":
+        check_site_tile()
+    elif os.environ.get("CHECK_SITE_MENU") == "true":
+        check_page_actions()
+    else:
+        main()

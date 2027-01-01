@@ -345,13 +345,31 @@ document.addEventListener('touchstart', event => {
 HTML
     printf '%s\n' '<!doctype html><meta name="viewport" content="width=device-width"><h1>Navigation completed</h1>' > "$fixture/finished.html"
   fi
+  if [[ ${CHECK_SITE_MENU:-false} == true && ${CHECK_SETTINGS:-false} == true ]]; then
+    # The observer reports a change to the shared DOM. No page script invokes
+    # the browser's shortcut or reads the saved action.
+    cat >> "$fixture/index.html" <<'HTML'
+<script>
+new MutationObserver(() => {
+  if (document.body.textContent === '739139') fetch('/clicked.txt');
+}).observe(document.body, {childList: true});
+</script>
+HTML
+    printf 'ok\n' > "$fixture/clicked.txt"
+    printf '%s\n' '<!doctype html><html amp><link rel="canonical" href="/article.html"><h1>AMP</h1></html>' > "$fixture/amp.html"
+    printf '%s\n' '<!doctype html><h1>Canonical article</h1>' > "$fixture/article.html"
+  fi
   python3 -m http.server 18791 --bind 127.0.0.1 --directory "$fixture" > "$out/fixture.log" 2>&1 &
   server_pid=$!
   adb reverse tcp:18791 tcp:18791
-  tap_browser_control browser search_box_text search_box url_bar location_bar
-  sleep 2
-  adb shell input text 'http://127.0.0.1:18791/'
-  adb shell input keyevent KEYCODE_ENTER
+  if [[ ${CHECK_SITE_MENU:-false} == true && ${CHECK_SETTINGS:-false} == true ]]; then
+    CHECK_TILE=true python3 ci/test-toolbar.py
+  else
+    tap_browser_control browser search_box_text search_box url_bar location_bar
+    sleep 2
+    adb shell input text 'http://127.0.0.1:18791/'
+    adb shell input keyevent KEYCODE_ENTER
+  fi
   sleep 10
   snapshot site
   check_app
@@ -372,6 +390,10 @@ HTML
   fi
   if [[ ${CHECK_SITE_MENU:-false} == true ]]; then
     test_settings site
+    if [[ ${CHECK_SETTINGS:-false} == true ]]; then
+      python3 ci/test-toolbar.py
+      check_app
+    fi
   fi
   adb reverse --remove tcp:18791
   exit 0
