@@ -52,7 +52,10 @@ By default the offline check types the URL and presses Enter. Add `[menu]`
 alongside `[browser]` to use the Extensions item of the app menu.
 With no additional options, `[browser]` also opens and closes the default
 tab switcher. It checks all six phone layouts with two different tabs,
-swipes between the horizontal cards, and restarts with a bottom address bar.
+checks the centered card before and after each horizontal swipe, and verifies
+that closing the overview keeps the selected tab. It also checks the bottom
+address bar after a restart. Use `[browser] [site]` without `[settings]` to
+test bottom placement separately on the local site.
 The `[browser] [menu]` combination loads a permission-free
 Manifest V3 ZIP through Android's file picker and opens its popup from
 the Extensions shortcut. The test creates this ZIP on the runner. It fails
