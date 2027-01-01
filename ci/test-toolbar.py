@@ -439,6 +439,7 @@ def check_desktop(tree):
     tablet = switch_layout(tree, "Desktop (like on a computer)", "desktop")
     bounds(tablet, "url_bar")
     bounds(tablet, "menu_button")
+    verify_shortcut(tablet, "Custom action")
     _, container_top, _, container_bottom = bounds(tablet, "control_container")
     _, top, _, bottom = bounds(tablet, "toolbar")
     if top - container_top < 60 or container_bottom - container_top < 1.4 * (

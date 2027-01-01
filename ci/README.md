@@ -102,5 +102,6 @@ publisher's canonical URL and leaves ordinary pages alone.
 Run `node ci/test-page-preferences.js` to test the page helper without a network.
 The emulator combination `[browser] [site] [settings]` adds a loopback site
 tile, opens it, checks a custom action and a canonical AMP navigation,
-then checks the desktop strip after a restart. The Android emulator is
+then checks that both the desktop strip and the selected action survive
+a restart. The Android emulator is
 offline throughout these UI checks. They do not install store extensions.
