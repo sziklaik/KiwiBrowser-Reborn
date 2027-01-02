@@ -426,6 +426,9 @@ def verify_centered_card(tree, expected):
             continue
         title = find(node, "tab_title")
         if title is not None and expected in title.get("text", "").lower():
+            selected = node.get("selected") == "true"
+            if selected != (expected == "extensions"):
+                raise AssertionError(f"Swiping changed the selection on {expected}")
             return
     raise AssertionError(f"Expected {expected} in the center, got {tab_labels(tree)}")
 
