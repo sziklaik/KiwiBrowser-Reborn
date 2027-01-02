@@ -7,6 +7,7 @@ package org.chromium.chrome.browser.tasks.tab_management;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.util.Size;
 import android.view.LayoutInflater;
@@ -90,6 +91,55 @@ public class TabListCoordinator
     private OnLayoutChangeListener mListLayoutListener;
     private boolean mLayoutListenerRegistered;
 
+    // The old phone switcher draws rectangular page previews. Do not change the
+    // theme shared with tab groups, the editor, or the modern grid.
+    private static void preparePage(ViewGroup group, boolean horizontal) {
+        int inset = Math.round(5 * group.getResources().getDisplayMetrics().density);
+        for (int id : new int[] {R.id.card_view, R.id.background_view}) {
+            View frame = group.findViewById(id);
+            // The binder still applies the current normal, selected or incognito tint.
+            frame.setBackgroundColor(Color.WHITE);
+            ((ViewGroup.MarginLayoutParams) frame.getLayoutParams())
+                    .setMargins(inset, inset, inset, inset);
+        }
+        TabGridThumbnailView thumbnail = group.findViewById(R.id.tab_thumbnail);
+        thumbnail.usePagePreview();
+        if (horizontal) group.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
+    }
+
+    static class PageStack extends RecyclerView.ItemDecoration {
+        static int step(RecyclerView parent) {
+            int height = availableHeight(parent);
+            float density = parent.getResources().getDisplayMetrics().density;
+            return Math.min(height / 2, Math.max(Math.round(56 * density),
+                    Math.min(height / 4, Math.round(136 * density))));
+        }
+
+        private static int availableHeight(RecyclerView parent) {
+            return Math.max(0, parent.getMeasuredHeight() - parent.getPaddingTop()
+                            - parent.getPaddingBottom());
+        }
+
+        @Override
+        public void getItemOffsets(
+                Rect outRect, View view, RecyclerView parent, RecyclerView.State state) {
+            outRect.setEmpty();
+            int position = parent.getChildLayoutPosition(view);
+            int height = availableHeight(parent);
+            if (!(view instanceof ClosableTabGridView) || position == RecyclerView.NO_POSITION
+                    || height == 0) {
+                return;
+            }
+
+            // Leave room for the preceding header even when opening on the last tab.
+            // Only the last card consumes its entire height in the scrolling direction.
+            int step = step(parent);
+            int page = state.getItemCount() > 1 ? height - step : height;
+            view.getLayoutParams().height = page;
+            if (position + 1 < state.getItemCount()) outRect.bottom = step - page;
+        }
+    }
+
     static int stackOverlap(View view) {
         Resources resources = view.getResources();
         if (resources.getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT) {
@@ -147,6 +197,11 @@ public class TabListCoordinator
         mModel = new TabListModel();
         mAdapter = new SimpleRecyclerViewAdapter(mModel);
         mRootView = rootView;
+        boolean overview = mMode == TabListMode.GRID && mItemType == UiType.CLOSABLE
+                && TabSwitcherCoordinator.COMPONENT_NAME.equals(componentName);
+        String style = overview ? TabUiFeatureUtilities.tabSwitcherStyle() : "";
+        boolean horizontal = "horizontal".equals(style);
+        boolean pagePreview = horizontal || "default".equals(style) || "original".equals(style);
         RecyclerView.RecyclerListener recyclerListener = null;
         if (mMode == TabListMode.GRID || mMode == TabListMode.CAROUSEL) {
             mAdapter.registerType(UiType.SELECTABLE, parent -> {
@@ -160,6 +215,7 @@ public class TabListCoordinator
             mAdapter.registerType(UiType.CLOSABLE, parent -> {
                 ViewGroup group = (ViewGroup) LayoutInflater.from(context).inflate(
                         R.layout.closable_tab_grid_card_item, parentView, false);
+                if (pagePreview) preparePage(group, horizontal);
                 if (mMode == TabListMode.CAROUSEL) {
                     group.getLayoutParams().width = context.getResources().getDimensionPixelSize(
                             R.dimen.tab_carousel_card_width);
@@ -181,7 +237,7 @@ public class TabListCoordinator
                 ImageView thumbnail = (ImageView) root.fastFindViewById(R.id.tab_thumbnail);
                 if (thumbnail == null) return;
 
-                if (TabUiFeatureUtilities.isLaunchPolishEnabled()) {
+                if (pagePreview || TabUiFeatureUtilities.isLaunchPolishEnabled()) {
                     thumbnail.setImageDrawable(null);
                     return;
                 }
@@ -260,12 +316,6 @@ public class TabListCoordinator
             if (recyclerListener != null) mRecyclerView.setRecyclerListener(recyclerListener);
 
             if (mMode == TabListMode.GRID) {
-                // Only change the main overview. Group dialogs and the tab selection editor
-                // also use a grid and must keep their own layout and gestures.
-                boolean overview = TabSwitcherCoordinator.COMPONENT_NAME.equals(componentName)
-                        && mItemType == UiType.CLOSABLE;
-                String style = TabUiFeatureUtilities.tabSwitcherStyle();
-                boolean horizontal = overview && "horizontal".equals(style);
                 GridLayoutManager gridLayoutManager = new GridLayoutManager(context,
                         GRID_LAYOUT_SPAN_COUNT_COMPACT, horizontal ? LinearLayoutManager.HORIZONTAL
                                                                  : LinearLayoutManager.VERTICAL,
@@ -280,6 +330,9 @@ public class TabListCoordinator
                     mRecyclerView.setSaveEnabled(false);
                     mRecyclerView.setHorizontalPages(this::selectedPage);
                     new PagerSnapHelper().attachToRecyclerView(mRecyclerView);
+                } else if (pagePreview) {
+                    mRecyclerView.setSaveEnabled(false);
+                    mRecyclerView.addItemDecoration(new PageStack());
                 } else if (overview && TabUiFeatureUtilities.usesStackedCards(style)) {
                     mRecyclerView.addItemDecoration(new ClassicStyleSwitcher());
                 }
@@ -299,7 +352,7 @@ public class TabListCoordinator
 
         if (mMode == TabListMode.GRID && selectionDelegateProvider == null) {
             mGlobalLayoutListener = this::updateThumbnailLocation;
-            if (TabUiFeatureUtilities.isTabletGridTabSwitcherEnabled(mContext)) {
+            if (!pagePreview && TabUiFeatureUtilities.isTabletGridTabSwitcherEnabled(mContext)) {
                 mListLayoutListener = (view, left, top, right, bottom, oldLeft, oldTop, oldRight,
                         oldBottom) -> updateGridCardLayout(right - left);
             }

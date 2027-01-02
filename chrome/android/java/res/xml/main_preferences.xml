@@ -186,6 +186,6 @@
         android:key="about_chrome"
         android:order="24"
         android:icon="@drawable/btn_info"
-        android:title="@string/prefs_about_chrome"
+        android:title="@string/reborn_about"
         app:iconTint="@color/default_icon_color_tint_list"/>
 </PreferenceScreen>

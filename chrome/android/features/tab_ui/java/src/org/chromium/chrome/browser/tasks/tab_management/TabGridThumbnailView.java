@@ -7,6 +7,7 @@ package org.chromium.chrome.browser.tasks.tab_management;
 import android.content.Context;
 import android.graphics.drawable.ColorDrawable;
 import android.util.AttributeSet;
+import android.view.ViewGroup;
 
 import org.chromium.chrome.browser.tab.TabUtils;
 import org.chromium.chrome.browser.tasks.ReturnToChromeUtil;
@@ -19,13 +20,27 @@ import org.chromium.components.browser_ui.widget.RoundedCornerImageView;
  * behavior of this Class is the same as the RoundedCornerImageView.
  */
 public class TabGridThumbnailView extends RoundedCornerImageView {
+    private boolean mPagePreview;
+
     public TabGridThumbnailView(Context context, AttributeSet attrs) {
         super(context, attrs);
+    }
+
+    void usePagePreview() {
+        mPagePreview = true;
+        setRoundedCorners(0, 0, 0, 0);
+        setAdjustViewBounds(false);
+        getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
+    }
+
+    boolean isPagePreview() {
+        return mPagePreview;
     }
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        if (mPagePreview) return;
 
         int measuredWidth = getMeasuredWidth();
         int measureHeight = getMeasuredHeight();
@@ -55,6 +70,7 @@ public class TabGridThumbnailView extends RoundedCornerImageView {
         ColorDrawable placeHolder =
                 new ColorDrawable(TabUiThemeProvider.getMiniThumbnailPlaceHolderColor(
                         getContext(), isIncognito, isSelected));
+        if (mPagePreview) setBackgroundColor(placeHolder.getColor());
         setImageDrawable(placeHolder);
     }
 
@@ -62,7 +78,7 @@ public class TabGridThumbnailView extends RoundedCornerImageView {
      * Adjust the thumbnail height according to tab ui features.
      */
     void maybeAdjustThumbnailHeight() {
-        if (TabUiFeatureUtilities.isLaunchPolishEnabled()) {
+        if (mPagePreview || TabUiFeatureUtilities.isLaunchPolishEnabled()) {
             return;
         }
 

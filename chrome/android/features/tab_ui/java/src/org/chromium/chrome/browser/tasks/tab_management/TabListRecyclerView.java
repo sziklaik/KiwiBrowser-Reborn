@@ -226,8 +226,23 @@ class TabListRecyclerView
         }
     }
 
+    private int mStackHeight;
+    private int mStackCount;
+
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        if (getItemDecorationCount() > 0
+                && getItemDecorationAt(0) instanceof TabListCoordinator.PageStack) {
+            int height = bottom - top - getPaddingTop() - getPaddingBottom();
+            int count = getAdapter() == null ? 0 : getAdapter().getItemCount();
+            // RecyclerView caches insets. A rotation or closing the last page
+            // also changes the bounds of cards whose data did not change.
+            if (mStackHeight != height || mStackCount != count) {
+                mStackHeight = height;
+                mStackCount = count;
+                invalidateItemDecorations();
+            }
+        }
         super.onLayout(changed, left, top, right, bottom);
         schedulePageAlignment();
     }

@@ -100,4 +100,5 @@
     <string name="kiwi_edit_website">Webhely szerkesztése</string>
     <string name="kiwi_website_name">Webhely neve</string>
     <string name="kiwi_invalid_website">Érvényes HTTP- vagy HTTPS-címet adj meg.</string>
+    <string name="reborn_about">A Kiwi Browser Reborn névjegye</string>
 </resources>

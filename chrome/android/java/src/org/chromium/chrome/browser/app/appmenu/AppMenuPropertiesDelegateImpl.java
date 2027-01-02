@@ -662,9 +662,13 @@ public class AppMenuPropertiesDelegateImpl implements AppMenuPropertiesDelegate 
             menu.findItem(R.id.get_image_descriptions_id).setVisible(false);
         }
 
-        // Conditionally add the Zoom menu item.
-        if (menu.findItem(R.id.page_zoom_id) != null)
-        menu.findItem(R.id.page_zoom_id).setVisible(PageZoomCoordinator.shouldShowMenuItem());
+        // Zoom needs a rendered page. A native new tab has no zoom target.
+        MenuItem zoom = menu.findItem(R.id.page_zoom_id);
+        if (zoom != null) {
+            zoom.setVisible(currentTab != null && !currentTab.isNativePage()
+                    && currentTab.getWebContents() != null
+                    && PageZoomCoordinator.shouldShowMenuItem());
+        }
 
         // Disable find in page on the native NTP or on Start surface.
         if (menu.findItem(R.id.find_in_page_id) != null)
@@ -787,6 +791,10 @@ public class AppMenuPropertiesDelegateImpl implements AppMenuPropertiesDelegate 
             }
 
             if (item.getItemId() == R.id.recent_tabs_menu_id) {
+                item.setVisible(!isIncognito);
+            }
+            if (isOverviewModeMenu && item.getItemId() == R.id.clear_data_menu_id) {
+                // This opens the regular profile's confirmation screen.
                 item.setVisible(!isIncognito);
             }
             if (item.getItemId() == R.id.menu_group_tabs) {

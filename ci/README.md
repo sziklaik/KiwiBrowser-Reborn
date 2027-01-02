@@ -96,8 +96,10 @@ but runs in a separate world from the site's own JavaScript. Browser,
 extension and Web Store documents do not accept these actions.
 
 The phone overview uses the tab management module for every style.
-**Default** and **Original** use a vertical stack. In **Horizontal**, swipe
-sideways to switch cards or vertically to close one. **Vertical** and
+**Default** and **Original** stack square-cornered previews vertically. The
+spacing adapts to the available height. In **Horizontal**, swipe sideways to
+switch previews or vertically to close one. The regular tab overview menu
+opens the existing clear browsing data screen for confirmation. **Vertical** and
 **Grid** support groups. **List** shows compact rows. **Desktop** places a
 tab strip above the address bar and keeps the site user agent unchanged.
 Choose a style under **Tab switcher** and relaunch to apply it.

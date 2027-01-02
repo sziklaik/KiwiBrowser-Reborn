@@ -107,3 +107,27 @@ index dd3a493..7f449c5 100644
      <!-- Common background and branding color. -->
      <color name="default_bg_color_baseline">@color/default_bg_color_dark</color>
      <color name="default_bg_color_secondary">@color/default_bg_color_secondary_dark</color>
+diff --git a/chrome/browser/ui/android/omnibox/java/res/values/dimens.xml b/chrome/browser/ui/android/omnibox/java/res/values/dimens.xml
+index 958bb7c..0fc2eb0 100644
+--- a/chrome/browser/ui/android/omnibox/java/res/values/dimens.xml
++++ b/chrome/browser/ui/android/omnibox/java/res/values/dimens.xml
+@@ -31,8 +31,8 @@
+     <dimen name="location_bar_lateral_padding">8dp</dimen>
+     <dimen name="fake_search_box_lateral_padding">10dp</dimen>
+     <dimen name="location_bar_status_icon_width">24dp</dimen>
+-    <dimen name="location_bar_icon_end_padding">4dp</dimen>
+-    <dimen name="location_bar_icon_end_padding_focused">16dp</dimen>
++    <dimen name="location_bar_icon_end_padding">0dp</dimen>
++    <dimen name="location_bar_icon_end_padding_focused">12dp</dimen>
+     <dimen name="location_bar_verbose_start_padding_verbose_text">4dp</dimen>
+     <dimen name="location_bar_status_extra_padding">4dp</dimen>
+     <dimen name="location_bar_url_action_offset">-8dp</dimen>
+@@ -44,7 +44,7 @@
+     <dimen name="omnibox_suggestion_header_margin_start">
+         @dimen/omnibox_suggestion_24dp_icon_margin_start
+     </dimen>
+-    <dimen name="omnibox_suggestion_header_height">48dp</dimen>
++    <dimen name="omnibox_suggestion_header_height">44dp</dimen>
+     <dimen name="omnibox_suggestion_semicompact_height">56dp</dimen>
+     <dimen name="omnibox_suggestion_compact_height">48dp</dimen>
+     <dimen name="omnibox_suggestion_semicompact_padding">8dp</dimen>
