@@ -60,6 +60,10 @@ tab switcher. It checks all six phone layouts with two different tabs,
 checks the centered card before and after each horizontal swipe, and reopens
 the overview after leaving a different card in the center without selecting it.
 The active tab must remain selected and return to the center on reopening.
+The legacy layouts sample both upper corners of the selected card and the
+lower part of the Extensions preview. The vertical stacks must expose both
+titles. The default stack test selects each page by its title and checks the
+resulting address. This also covers a profile installed over an older build.
 It also checks the bottom address bar after a restart. Use `[browser] [site]`
 without `[settings]` to
 test bottom placement separately on the local site.
