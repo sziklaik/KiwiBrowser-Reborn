@@ -14,10 +14,13 @@ import android.view.MotionEvent.PointerProperties;
 
 public final class TwoFingerNavigation extends Instrumentation {
   private long downTime;
+  private boolean stack;
+  private int span = 540;
 
   @Override
   public void onCreate(Bundle args) {
     super.onCreate(args);
+    stack = args != null && "stack".equals(args.getString("gesture"));
     start();
   }
 
@@ -29,8 +32,8 @@ public final class TwoFingerNavigation extends Instrumentation {
       props[i].id = i;
       props[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
       coords[i] = new PointerCoords();
-      coords[i].x = 380 + 310 * i;
-      coords[i].y = 930;
+      coords[i].x = stack ? 540 : 380 + 310 * i;
+      coords[i].y = stack ? 620 + span * i : 930;
       coords[i].pressure = 1;
       coords[i].size = 1;
     }
@@ -67,8 +70,17 @@ public final class TwoFingerNavigation extends Instrumentation {
     SystemClock.sleep(65);
     int secondFinger = 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
     send(ui, MotionEvent.ACTION_POINTER_DOWN | secondFinger, 2);
-    // Keep both touches active while the local test document navigates.
-    SystemClock.sleep(4000);
+    if (stack) {
+      // Pinch across two visible previews on the Pixel 5 virtual display.
+      for (int i = 0; i < 16; ++i) {
+        span -= 22;
+        send(ui, MotionEvent.ACTION_MOVE, 2);
+        SystemClock.sleep(32);
+      }
+    } else {
+      // Keep both touches active while the local test document navigates.
+      SystemClock.sleep(4000);
+    }
     send(ui, MotionEvent.ACTION_POINTER_UP | secondFinger, 2);
     send(ui, MotionEvent.ACTION_UP, 1);
     finish(Activity.RESULT_OK, new Bundle());
