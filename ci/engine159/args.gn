@@ -1,0 +1,12 @@
+target_os = "android"
+target_cpu = "arm64"
+is_debug = false
+is_component_build = false
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+use_thin_lto = false
+chrome_pgo_phase = 0
+treat_warnings_as_errors = false
+# Select M159's Android extensions backend without changing the device form factor.
+enable_desktop_android_extensions = true

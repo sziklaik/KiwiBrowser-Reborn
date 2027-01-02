@@ -1,0 +1,189 @@
+diff --git a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
+index bb31cfe..08507bb 100644
+--- a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
++++ b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
+@@ -319,11 +319,13 @@ InputHandlerProxy::InputHandlerProxy(cc::InputHandler& input_handler,
+
+   UpdateElasticOverscroll();
+   compositor_event_queue_ = std::make_unique<CompositorThreadEventQueue>();
++#if !BUILDFLAG(IS_ANDROID)
+   scroll_predictor_ =
+       (base::FeatureList::IsEnabled(blink::features::kResamplingScrollEvents) &&
+        client->AllowsScrollResampling())
+           ? std::make_unique<ScrollPredictor>()
+           : nullptr;
++#endif
+
+   if (base::FeatureList::IsEnabled(blink::features::kSkipTouchEventFilter) &&
+       GetFieldTrialParamValueByFeature(
+@@ -446,6 +448,14 @@ void InputHandlerProxy::HandleInputEventWithLatencyInfo(
+   }
+
+   if (currently_active_gesture_device_.has_value()) {
++#if BUILDFLAG(IS_ANDROID)
++    // Keep queue ordering, hit testing and the touch-action decision.
++    if (gesture_event.SourceDevice() == WebGestureDevice::kTouchscreen) {
++      compositor_event_queue_->Queue(std::move(event_with_callback));
++      DispatchQueuedInputEvents(false /* frame_aligned */);
++      return;
++    }
++#endif
+     // While scrolling, if there were no enqueued events during
+     // DeliverInputForBeginFrame we want to dispatch the first event
+     // immediately. We will return to `enqueue_scroll_events_` once frame
+diff --git a/ui/events/gesture_detection/gesture_configuration_android.cc b/ui/events/gesture_detection/gesture_configuration_android.cc
+index b0effff..0517a41 100644
+--- a/ui/events/gesture_detection/gesture_configuration_android.cc
++++ b/ui/events/gesture_detection/gesture_configuration_android.cc
+@@ -35,6 +35,7 @@ class GestureConfigurationAndroid : public GestureConfiguration {
+
+  private:
+   GestureConfigurationAndroid() : GestureConfiguration() {
++    set_scroll_debounce_interval_in_ms(0);
+     set_double_tap_enabled(true);
+     set_double_tap_timeout_in_ms(ViewConfiguration::GetDoubleTapTimeoutInMs());
+     // TODO(jdduke): Enable this on Android M after the implicit conflict with
+diff --git a/ui/events/gesture_detection/gesture_detector.cc b/ui/events/gesture_detection/gesture_detector.cc
+index 9fc1a33..8ec6a8f 100644
+--- a/ui/events/gesture_detection/gesture_detector.cc
++++ b/ui/events/gesture_detection/gesture_detector.cc
+@@ -27,7 +27,11 @@ namespace {
+
+ // Minimum distance a scroll must have traveled from the last scroll/focal point
+ // to trigger an |OnScroll| callback.
++#if BUILDFLAG(IS_ANDROID)
++constexpr float kScrollEpsilon = 0.f;
++#else
+ constexpr float kScrollEpsilon = .1f;
++#endif
+
+ // The square of multiplier (2) to expand the slop value when the panel reports
+ // zero touch major (radius).
+@@ -334,7 +338,13 @@ bool GestureDetector::OnTouchEvent(const MotionEvent& ev,
+         CHECK(double_tap_listener_, base::NotFatalUntil::M163);
+         handled |= double_tap_listener_->OnDoubleTapEvent(ev);
+       } else if (all_pointers_within_slop_regions_) {
+-        if (!IsWithinSlopForTap(ev)) {
++        bool moved = !IsWithinSlopForTap(ev);
++#if BUILDFLAG(IS_ANDROID)
++        if (ev.GetToolType(0) == MotionEvent::ToolType::FINGER) {
++          moved = scroll_x != 0.f || scroll_y != 0.f;
++        }
++#endif
++        if (moved) {
+           handled = listener_->OnScroll(
+               *current_down_event_, ev,
+               (maximum_pointer_count_ > 1 && secondary_pointer_down_event_)
+diff --git a/ui/events/gesture_detection/gesture_provider.cc b/ui/events/gesture_detection/gesture_provider.cc
+index 110b0e4..e094785 100644
+--- a/ui/events/gesture_detection/gesture_provider.cc
++++ b/ui/events/gesture_detection/gesture_provider.cc
+@@ -11,6 +11,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/time/time.h"
+ #include "base/trace_event/trace_event.h"
++#include "build/build_config.h"
+ #include "ui/base/ui_base_features.h"
+ #include "ui/events/event_constants.h"
+ #include "ui/events/gesture_detection/gesture_configuration.h"
+@@ -26,6 +27,14 @@
+ namespace ui {
+ namespace {
+
++bool DirectFingerScroll(const MotionEvent& event) {
++#if BUILDFLAG(IS_ANDROID)
++  return event.GetToolType(0) == MotionEvent::ToolType::FINGER;
++#else
++  return false;
++#endif
++}
++
+ // Double-tap drag zoom sensitivity (speed).
+ const float kDoubleTapDragZoomSpeed = 0.005f;
+
+@@ -147,8 +156,10 @@ class GestureProvider::GestureListenerImpl : public ScaleGestureListener,
+
+   void OnTouchEvent(const MotionEvent& event) {
+     const bool in_scale_gesture = IsScaleGestureDetectionInProgress();
+-    snap_scroll_controller_.SetSnapScrollMode(
+-        event, in_scale_gesture, EffectiveSlopDistance(event, config_));
++    if (!DirectFingerScroll(event)) {
++      snap_scroll_controller_.SetSnapScrollMode(
++          event, in_scale_gesture, EffectiveSlopDistance(event, config_));
++    }
+     if (in_scale_gesture) {
+       SetIgnoreSingleTap(true);
+     }
+@@ -425,7 +436,8 @@ class GestureProvider::GestureListenerImpl : public ScaleGestureListener,
+                 float raw_distance_y) override {
+     float distance_x = raw_distance_x;
+     float distance_y = raw_distance_y;
+-    if (!scroll_event_sent_ && e2.GetPointerCount() < 3) {
++    const bool direct = DirectFingerScroll(e2);
++    if (!direct && !scroll_event_sent_ && e2.GetPointerCount() < 3) {
+       // Remove the touch slop region from the first scroll event to avoid a
+       // jump. Touch slop isn't used for scroll gestures with greater than 2
+       // pointers down, in those cases we don't subtract the slop.
+@@ -438,10 +450,12 @@ class GestureProvider::GestureListenerImpl : public ScaleGestureListener,
+     float unconstrained_distance_x = distance_x;
+     float unconstrained_distance_y = distance_y;
+
+-    snap_scroll_controller_.UpdateSnapScrollMode(
+-        distance_x, distance_y, EffectiveSlopDistance(e2, config_));
+-    if (!base::FeatureList::IsEnabled(
+-            features::kApplyScrollRailingInRenderer) &&
++    if (!direct) {
++      snap_scroll_controller_.UpdateSnapScrollMode(
++          distance_x, distance_y, EffectiveSlopDistance(e2, config_));
++    }
++    if (!direct && !base::FeatureList::IsEnabled(
++                       features::kApplyScrollRailingInRenderer) &&
+         snap_scroll_controller_.IsSnappingScrolls()) {
+       if (snap_scroll_controller_.IsSnapHorizontal())
+         distance_y = 0;
+@@ -459,7 +473,7 @@ class GestureProvider::GestureListenerImpl : public ScaleGestureListener,
+       GestureEventDetails scroll_details = CreateTouchGestureDetails(
+           EventType::kGestureScrollBegin, -distance_x, -distance_y);
+       scroll_details.set_scroll_begin_rails_mode(
+-          GetRailsMode(snap_scroll_controller_));
++          direct ? GestureScrollRailsMode::kNone : GetRailsMode(snap_scroll_controller_));
+
+       // Scroll focus point always starts with the first touch down point.
+       scroll_focus_point_.SetPoint(e1.GetX(), e1.GetY());
+@@ -479,7 +493,7 @@ class GestureProvider::GestureListenerImpl : public ScaleGestureListener,
+     GestureEventDetails scroll_details = CreateTouchGestureDetails(
+         EventType::kGestureScrollUpdate, -distance_x, -distance_y);
+     scroll_details.set_scroll_update_rails_mode(
+-        GetRailsMode(snap_scroll_controller_));
++        direct ? GestureScrollRailsMode::kNone : GetRailsMode(snap_scroll_controller_));
+     scroll_details.set_scroll_x_unconstrained(-unconstrained_distance_x);
+     scroll_details.set_scroll_y_unconstrained(-unconstrained_distance_y);
+     const gfx::RectF bounding_box = GetBoundingBox(e2, scroll_details.type());
+@@ -498,8 +512,9 @@ class GestureProvider::GestureListenerImpl : public ScaleGestureListener,
+                const MotionEvent& e2,
+                float velocity_x,
+                float velocity_y) override {
+-    if (!base::FeatureList::IsEnabled(
+-            features::kApplyScrollRailingInRenderer) &&
++    const bool direct = DirectFingerScroll(e2);
++    if (!direct && !base::FeatureList::IsEnabled(
++                       features::kApplyScrollRailingInRenderer) &&
+         snap_scroll_controller_.IsSnappingScrolls()) {
+       if (snap_scroll_controller_.IsSnapHorizontal()) {
+         velocity_y = 0;
+@@ -521,13 +536,13 @@ class GestureProvider::GestureListenerImpl : public ScaleGestureListener,
+       GestureEventDetails scroll_details = CreateTouchGestureDetails(
+           EventType::kGestureScrollBegin, velocity_x, velocity_y);
+       scroll_details.set_scroll_begin_rails_mode(
+-          GetRailsMode(snap_scroll_controller_));
++          direct ? GestureScrollRailsMode::kNone : GetRailsMode(snap_scroll_controller_));
+       Send(CreateGesture(scroll_details, e2));
+     }
+
+     GestureEventDetails fling_details = CreateTouchGestureDetails(
+         EventType::kScrollFlingStart, velocity_x, velocity_y);
+-    fling_details.set_fling_rails_mode(GetRailsMode(snap_scroll_controller_));
++    fling_details.set_fling_rails_mode(direct ? GestureScrollRailsMode::kNone : GetRailsMode(snap_scroll_controller_));
+     Send(CreateGesture(fling_details, e2));
+     return true;
+   }

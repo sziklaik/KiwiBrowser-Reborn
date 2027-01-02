@@ -1,0 +1,28 @@
+# Chromium content, extensions and Kiwi's per-tab boundary. No Chrome Android
+# activities, omnibox, settings or resource overlays belong in this target.
+import("//build/config/android/rules.gni")
+import("//extensions/buildflags/buildflags.gni")
+
+assert(is_android && enable_extensions_core)
+
+android_library("kiwi_contents_java") {
+  sources = [ "java/src/org/chromium/kiwi/KiwiPage.java" ]
+  deps = [
+    "//content/public/android:content_java",
+    "//ui/android:ui_java",
+    "//url:gurl_java",
+  ]
+}
+
+group("engine") {
+  deps = [
+    ":kiwi_contents_java",
+    "//components/embedder_support:user_agent",
+    "//content",
+    "//extensions/browser",
+    "//extensions/common",
+    "//extensions/renderer",
+    "//ui/android",
+    "//ui/events:gesture_detection",
+  ]
+}
