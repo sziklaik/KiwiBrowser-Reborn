@@ -764,6 +764,82 @@ def check_extension_zip():
     print("Local extension launched from the toolbar shortcut", flush=True)
 
 
+def stack_cards(tree):
+    view = find(tree, "tab_list_view")
+    if view is None:
+        raise AssertionError("Lost the tab overview")
+    cards = [
+        node
+        for node in view.iter("node")
+        if node.get("resource-id", "").endswith("/card_view")
+    ]
+    return sorted(cards, key=lambda node: bounds(node, "card_view")[1])
+
+
+def check_dark_stack(browser):
+    stack = tap(browser, "tab_switcher_button", "stack-dark-open", 5)
+    # The Extensions action may reuse a tab. Add local documents until the
+    # offline test has three previews and two independently measurable gaps.
+    for i in range(2):
+        if len(stack_cards(stack)) >= 3:
+            break
+        new = tap(stack, "new_tab_view", f"stack-new-{i}", 4)
+        for label in ("search_box_text", "search_box", "url_bar"):
+            if find(new, label) is not None:
+                tap(new, label, f"stack-input-{i}")
+                break
+        else:
+            raise AssertionError("Cannot find the new tab search box")
+        shell("input", "text", "chrome://version/")
+        shell("input", "keyevent", "KEYCODE_ENTER")
+        page = snapshot(f"stack-document-{i}", 6)
+        stack = tap(page, "tab_switcher_button", f"stack-added-{i}", 4)
+
+    stack = snapshot("stack-dark", 2)
+    cards = stack_cards(stack)
+    selected = [c.get("selected") for c in cards]
+    if len(cards) != 3 or selected.count("true") != 1:
+        raise AssertionError(f"Expected three pages and one selected tab: {selected}")
+
+    raw = adb("exec-out", "screencap")
+    width = struct.unpack_from("<I", raw)[0]
+    tops = []
+    for card in cards:
+        left, top, _, bottom = bounds(card, "card_view")
+        start, _, end, _ = bounds(card, "tab_title")
+        x1, y1, x2, _ = bounds(card, "tab_thumbnail")
+        if abs((x2 - x1) / width - 0.9) > 0.015 or abs(width - x1 - x2) > 3:
+            raise AssertionError(f"Unexpected preview edges {x1} to {x2} of {width}")
+        header = surface_fraction(raw, (start, top + 5, end, y1 - 5), True)
+        strip = (left + 2, top + 4, x1, min(bottom, y1 + 60))
+        edge = surface_fraction(raw, strip, True)
+        print(
+            f"Dark stack y={top}, black header {header:.1%}, black edge {edge:.1%}, "
+            f"preview {x2 - x1}/{width}, selected={card.get('selected')}",
+            flush=True,
+        )
+        if header < 0.72 or edge < 0.90:
+            raise AssertionError("Colored page header or frame in dark mode")
+        tops.append(top)
+    _, start, _, end = bounds(stack, "tab_list_view")
+    gap = tops[-1] - tops[0]
+    if not 0.56 < gap / (end - start) < 0.72:
+        raise AssertionError(f"Unexpected three-page spacing: {tops}")
+
+    subprocess.run(["bash", "ci/touch-test/run.sh", "stack"], check=True, timeout=90)
+    pinched = snapshot("stack-pinched", 3)
+    after = stack_cards(pinched)
+    if [c.get("selected") for c in after] != selected:
+        raise AssertionError("Pinching selected or dismissed a tab")
+    new_gap = bounds(after[-1], "card_view")[1] - bounds(after[0], "card_view")[1]
+    if not 0 < new_gap < 0.9 * gap:
+        raise AssertionError(f"Pinching did not reduce spacing: {gap} to {new_gap}")
+    closed = tap(pinched, "action_button", "stack-closed", 5)
+    if len(stack_cards(closed)) != 2:
+        raise AssertionError("Close button did not remove exactly one page")
+    print(f"Pinch {gap} to {new_gap}, selection preserved and close passed", flush=True)
+
+
 def main():
     require_offline_emulator()
     settings = open_settings(snapshot("start"), "settings")
@@ -826,6 +902,8 @@ def main():
     about = "About Kiwi Browser Reborn"
     bounds(scroll_to(settings, about, "identity-scroll"), about)
     print("Reborn name in Settings verified", flush=True)
+    if os.environ.get("CHECK_SITE_MENU") != "true":
+        check_dark_stack(back("stack-return-browser"))
     print(
         "Toolbar, shortcut, reflow, light/dark, URL focus, privacy and tab menu passed"
     )
