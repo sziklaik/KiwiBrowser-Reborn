@@ -1,0 +1,242 @@
+diff --git a/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/ExploreSurfaceCoordinator.java b/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/ExploreSurfaceCoordinator.java
+index 87ea4fe..8dd0a49 100644
+--- a/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/ExploreSurfaceCoordinator.java
++++ b/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/ExploreSurfaceCoordinator.java
+@@ -21,7 +21,6 @@ import org.chromium.chrome.browser.feed.FeedReliabilityLogger;
+ import org.chromium.chrome.browser.feed.FeedSurfaceCoordinator;
+ import org.chromium.chrome.browser.feed.FeedSurfaceDelegate;
+ import org.chromium.chrome.browser.feed.FeedSurfaceLifecycleManager;
+-import org.chromium.chrome.browser.feed.FeedSwipeRefreshLayout;
+ import org.chromium.chrome.browser.feed.ScrollableContainerDelegate;
+ import org.chromium.chrome.browser.feed.componentinterfaces.SurfaceCoordinator;
+ import org.chromium.chrome.browser.feedback.HelpAndFeedbackLauncherImpl;
+@@ -65,7 +64,7 @@ public class ExploreSurfaceCoordinator {
+             boolean isPlaceholderShown, BottomSheetController bottomSheetController,
+             ScrollableContainerDelegate scrollableContainerDelegate,
+             @NewTabPageLaunchOrigin int launchOrigin, @NonNull Supplier<Toolbar> toolbarSupplier,
+-            long embeddingSurfaceConstructedTimeNs, FeedSwipeRefreshLayout swipeRefreshLayout,
++            long embeddingSurfaceConstructedTimeNs,
+             ViewGroup parentView, Supplier<Tab> parentTabSupplier, SnackbarManager snackbarManager,
+             Supplier<ShareDelegate> shareDelegateSupplier, CrowButtonDelegate crowButtonDelegate,
+             WindowAndroid windowAndroid, TabModelSelector tabModelSelector) {
+@@ -80,7 +79,7 @@ public class ExploreSurfaceCoordinator {
+                 isPlaceholderShown, bottomSheetController, shareDelegateSupplier,
+                 scrollableContainerDelegate, launchOrigin,
+                 PrivacyPreferencesManagerImpl.getInstance(), toolbarSupplier,
+-                SurfaceType.START_SURFACE, embeddingSurfaceConstructedTimeNs, swipeRefreshLayout,
++                SurfaceType.START_SURFACE, embeddingSurfaceConstructedTimeNs,
+                 /*overScrollDisabled=*/true, parentView,
+                 new ExploreSurfaceActionDelegate(
+                         snackbarManager, new BookmarkBridge(profile), crowButtonDelegate),
+@@ -127,10 +126,6 @@ public class ExploreSurfaceCoordinator {
+         mFeedSurfaceCoordinator.setTabIdFromLaunchOrigin(launchOrigin);
+     }
+
+-    public void enableSwipeRefresh(boolean isVisible) {
+-        mFeedSurfaceCoordinator.enableSwipeRefresh(isVisible);
+-    }
+-
+     public FeedReliabilityLogger getFeedReliabilityLogger() {
+         return mFeedSurfaceCoordinator.getReliabilityLogger();
+     }
+diff --git a/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/ExploreSurfaceCoordinatorFactory.java b/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/ExploreSurfaceCoordinatorFactory.java
+index d14f5c6..1ddf944 100644
+--- a/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/ExploreSurfaceCoordinatorFactory.java
++++ b/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/ExploreSurfaceCoordinatorFactory.java
+@@ -11,7 +11,6 @@ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+
+ import org.chromium.base.supplier.Supplier;
+-import org.chromium.chrome.browser.feed.FeedSwipeRefreshLayout;
+ import org.chromium.chrome.browser.feed.ScrollableContainerDelegate;
+ import org.chromium.chrome.browser.ntp.NewTabPageLaunchOrigin;
+ import org.chromium.chrome.browser.profiles.Profile;
+@@ -39,8 +38,6 @@ class ExploreSurfaceCoordinatorFactory {
+     private final ScrollableContainerDelegate mScrollableContainerDelegate;
+     private final Supplier<Toolbar> mToolbarSupplier;
+     private final long mEmbeddingSurfaceConstructedTimeNs;
+-    @Nullable
+-    private final FeedSwipeRefreshLayout mSwipeRefreshLayout;
+     private final CrowButtonDelegate mCrowButtonDelegate;
+     @NonNull
+     private final ViewGroup mParentView;
+@@ -59,7 +56,6 @@ class ExploreSurfaceCoordinatorFactory {
+      * @param tabModelSelector The current {@link TabModelSelector}.
+      * @param toolbarSupplier Supplies the {@link Toolbar}.
+      * @param embeddingSurfaceConstructedTimeNs Timestamp taken when the caller was constructed.
+-     * @param swipeRefreshLayout The layout to support pull-to-refresg.
+      * @param crowButtonDelegate The {@link CrowButtonDelegate} to handle Crow click events.
+      */
+     ExploreSurfaceCoordinatorFactory(@NonNull Activity activity, @NonNull ViewGroup parentView,
+@@ -71,7 +67,6 @@ class ExploreSurfaceCoordinatorFactory {
+             @NonNull Supplier<ShareDelegate> shareDelegateSupplier,
+             @NonNull WindowAndroid windowAndroid, @NonNull TabModelSelector tabModelSelector,
+             @NonNull Supplier<Toolbar> toolbarSupplier, long embeddingSurfaceConstructedTimeNs,
+-            @Nullable FeedSwipeRefreshLayout swipeRefreshLayout,
+             @Nullable CrowButtonDelegate crowButtonDelegate) {
+         mActivity = activity;
+         mParentView = parentView;
+@@ -84,7 +79,6 @@ class ExploreSurfaceCoordinatorFactory {
+         mScrollableContainerDelegate = scrollableContainerDelegate;
+         mToolbarSupplier = toolbarSupplier;
+         mEmbeddingSurfaceConstructedTimeNs = embeddingSurfaceConstructedTimeNs;
+-        mSwipeRefreshLayout = swipeRefreshLayout;
+         mCrowButtonDelegate = crowButtonDelegate;
+         mPropertyModelChangeProcessor = PropertyModelChangeProcessor.create(
+                 containerPropertyModel, parentView, ExploreSurfaceViewBinder::bind);
+@@ -102,7 +96,7 @@ class ExploreSurfaceCoordinatorFactory {
+
+         return new ExploreSurfaceCoordinator(profile, mActivity, isInNightMode, isPlaceholderShown,
+                 mBottomSheetController, mScrollableContainerDelegate, launchOrigin,
+-                mToolbarSupplier, mEmbeddingSurfaceConstructedTimeNs, mSwipeRefreshLayout,
++                mToolbarSupplier, mEmbeddingSurfaceConstructedTimeNs,
+                 mParentView, mParentTabSupplier, mSnackbarManager, mShareDelegateSupplier,
+                 mCrowButtonDelegate, mWindowAndroid, mTabModelSelector);
+     }
+diff --git a/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/StartSurfaceCoordinator.java b/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/StartSurfaceCoordinator.java
+index e2ccbba..a8f39e3 100644
+--- a/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/StartSurfaceCoordinator.java
++++ b/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/StartSurfaceCoordinator.java
+@@ -9,7 +9,6 @@ import android.os.SystemClock;
+ import android.text.TextUtils;
+ import android.view.View;
+ import android.view.ViewGroup;
+-import android.widget.FrameLayout;
+
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+@@ -31,7 +30,6 @@ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.back_press.BackPressManager;
+ import org.chromium.chrome.browser.browser_controls.BrowserControlsStateProvider;
+ import org.chromium.chrome.browser.compositor.layouts.content.TabContentManager;
+-import org.chromium.chrome.browser.feed.FeedSwipeRefreshLayout;
+ import org.chromium.chrome.browser.feed.ScrollListener;
+ import org.chromium.chrome.browser.feed.ScrollableContainerDelegate;
+ import org.chromium.chrome.browser.fullscreen.BrowserControlsManager;
+@@ -162,10 +160,6 @@ public class StartSurfaceCoordinator implements StartSurface {
+     @Nullable
+     private AppBarLayout.OnOffsetChangedListener mOffsetChangedListenerToGenerateScrollEvents;
+
+-    // For pull-to-refresh.
+-    @Nullable
+-    private FeedSwipeRefreshLayout mSwipeRefreshLayout;
+-
+     private class ScrollableContainerDelegateImpl implements ScrollableContainerDelegate {
+         @Override
+         public void addScrollListener(ScrollListener listener) {
+@@ -286,8 +280,6 @@ public class StartSurfaceCoordinator implements StartSurface {
+             mTabSwitcherCustomViewManagerSupplier.set(
+                     mTabSwitcher.getTabSwitcherCustomViewManager());
+         } else {
+-            // createSwipeRefreshLayout has to be called before creating any surface.
+-            createSwipeRefreshLayout();
+             createAndSetStartSurface(excludeMVTiles, excludeQueryTiles);
+         }
+
+@@ -409,7 +401,7 @@ public class StartSurfaceCoordinator implements StartSurface {
+                     mTasksSurface.getBodyViewContainer(), mPropertyModel, mBottomSheetController,
+                     mParentTabSupplier, new ScrollableContainerDelegateImpl(), mSnackbarManager,
+                     mShareDelegateSupplier, mWindowAndroid, mTabModelSelector, mToolbarSupplier,
+-                    mConstructedTimeNs, mSwipeRefreshLayout, mCrowButtonDelegate);
++                    mConstructedTimeNs, mCrowButtonDelegate);
+         }
+         mStartSurfaceMediator.initWithNative(
+                 mIsStartSurfaceEnabled ? mOmniboxStubSupplier.get() : null,
+@@ -738,25 +730,6 @@ public class StartSurfaceCoordinator implements StartSurface {
+         return finishingOrDestroyed;
+     }
+
+-    /**
+-     * Creates a {@link SwipeRefreshLayout} to do a pull-to-refresh.
+-     */
+-    private void createSwipeRefreshLayout() {
+-        assert mSwipeRefreshLayout == null;
+-        mSwipeRefreshLayout = FeedSwipeRefreshLayout.create(mActivity, R.id.toolbar_container);
+-
+-        // If FeedSwipeRefreshLayout is not created because the feature is not enabled, don't create
+-        // another layer.
+-        if (mSwipeRefreshLayout == null) return;
+-
+-        // SwipeRefreshLayout can only support one direct child. So we have to create a FrameLayout
+-        // as a container of possible more than one task views.
+-        mContainerView.addView(mSwipeRefreshLayout);
+-        FrameLayout directChildHolder = new FrameLayout(mActivity);
+-        mSwipeRefreshLayout.addView(directChildHolder);
+-        mContainerView = directChildHolder;
+-    }
+-
+     private void initializeOffsetChangedListener() {
+         int realVerticalMargin = getPixelSize(R.dimen.location_bar_vertical_margin);
+         int fakeSearchBoxToRealSearchBoxTop = getPixelSize(R.dimen.control_container_height)
+diff --git a/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/StartSurfaceMediator.java b/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/StartSurfaceMediator.java
+index 9f68d14..651e62c 100644
+--- a/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/StartSurfaceMediator.java
++++ b/chrome/android/features/start_surface/java/src/org/chromium/chrome/features/start_surface/StartSurfaceMediator.java
+@@ -867,14 +867,6 @@ class StartSurfaceMediator implements TabSwitcher.TabSwitcherViewObserver, View.
+         }
+
+         mPropertyModel.set(IS_EXPLORE_SURFACE_VISIBLE, isVisible);
+-
+-        // Pull-to-refresh is not supported when explore surface is not visible, i.e. in tab
+-        // switcher mode.
+-        ExploreSurfaceCoordinator exploreSurfaceCoordinator =
+-                mPropertyModel.get(EXPLORE_SURFACE_COORDINATOR);
+-        if (exploreSurfaceCoordinator != null) {
+-            exploreSurfaceCoordinator.enableSwipeRefresh(isVisible);
+-        }
+     }
+
+     private void updateIncognitoMode(boolean isIncognito) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+index 767c495..815fec3 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+@@ -45,7 +45,6 @@ import org.chromium.chrome.browser.feed.FeedSurfaceCoordinator;
+ import org.chromium.chrome.browser.feed.FeedSurfaceDelegate;
+ import org.chromium.chrome.browser.feed.FeedSurfaceLifecycleManager;
+ import org.chromium.chrome.browser.feed.FeedSurfaceProvider;
+-import org.chromium.chrome.browser.feed.FeedSwipeRefreshLayout;
+ import org.chromium.chrome.browser.feed.NtpFeedSurfaceLifecycleManager;
+ import org.chromium.chrome.browser.feed.componentinterfaces.SurfaceCoordinator;
+ import org.chromium.chrome.browser.feedback.HelpAndFeedbackLauncherImpl;
+@@ -516,7 +515,6 @@ public class NewTabPage implements NativePage, InvalidationAwareThumbnailProvide
+                 NewTabPageUtils.decodeOriginFromNtpUrl(url),
+                 PrivacyPreferencesManagerImpl.getInstance(), mToolbarSupplier,
+                 SurfaceType.NEW_TAB_PAGE, mConstructedTimeNs,
+-                FeedSwipeRefreshLayout.create(activity, R.id.toolbar_container),
+                 /* overScrollDisabled= */ false, /* viewportView= */ null, actionDelegate,
+                 HelpAndFeedbackLauncherImpl.getInstance(), mTabModelSelector);
+         mFeedSurfaceProvider = feedSurfaceCoordinator;
+diff --git a/chrome/browser/feed/android/BUILD.gn b/chrome/browser/feed/android/BUILD.gn
+index 83cef0b..830a680 100644
+--- a/chrome/browser/feed/android/BUILD.gn
++++ b/chrome/browser/feed/android/BUILD.gn
+@@ -35,12 +35,10 @@ android_library("java") {
+     "java/src/org/chromium/chrome/browser/feed/FeedSurfaceScopeDependencyProvider.java",
+     "java/src/org/chromium/chrome/browser/feed/FeedSurfaceScrollDelegate.java",
+     "java/src/org/chromium/chrome/browser/feed/FeedSurfaceTracker.java",
+-    "java/src/org/chromium/chrome/browser/feed/FeedSwipeRefreshLayout.java",
+     "java/src/org/chromium/chrome/browser/feed/FeedUma.java",
+     "java/src/org/chromium/chrome/browser/feed/HeaderIphScrollListener.java",
+     "java/src/org/chromium/chrome/browser/feed/NativeViewListRenderer.java",
+     "java/src/org/chromium/chrome/browser/feed/NtpListContentManager.java",
+-    "java/src/org/chromium/chrome/browser/feed/RefreshIphScrollListener.java",
+     "java/src/org/chromium/chrome/browser/feed/ScrollListener.java",
+     "java/src/org/chromium/chrome/browser/feed/ScrollTracker.java",
+     "java/src/org/chromium/chrome/browser/feed/ScrollableContainerDelegate.java",
+@@ -130,7 +128,6 @@ android_library("java") {
+     "//content/public/android:content_main_dex_java",
+     "//third_party/android_deps:material_design_java",
+     "//third_party/android_deps:protobuf_lite_runtime_java",
+-    "//third_party/android_swipe_refresh:android_swipe_refresh_java",
+     "//third_party/androidx:androidx_annotation_annotation_java",
+     "//third_party/androidx:androidx_appcompat_appcompat_java",
+     "//third_party/androidx:androidx_appcompat_appcompat_resources_java",
+@@ -285,7 +282,6 @@ robolectric_library("junit") {
+     "java/src/org/chromium/chrome/browser/feed/HeaderIphScrollListenerTest.java",
+     "java/src/org/chromium/chrome/browser/feed/NativeViewListRendererTest.java",
+     "java/src/org/chromium/chrome/browser/feed/NtpListContentManagerTest.java",
+-    "java/src/org/chromium/chrome/browser/feed/RefreshIphScrollListenerTest.java",
+     "java/src/org/chromium/chrome/browser/feed/ScrollTrackerTest.java",
+     "java/src/org/chromium/chrome/browser/feed/feedmanagement/FeedManagementCoordinatorTest.java",
+     "java/src/org/chromium/chrome/browser/feed/feedmanagement/FeedManagementMediatorTest.java",

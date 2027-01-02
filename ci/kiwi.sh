@@ -83,6 +83,11 @@ overlay() {
     git -C "$src" apply "$repo/ci/android-webstore.patch"
     git -C "$src" apply "$repo/ci/android-tiles.patch"
     git -C "$src" apply "$repo/ci/android-shortcut.patch"
+    git -C "$src" apply "$repo/ci/android-feed.patch"
+    # The upstream checkout can retain files which have been removed from our
+    # source lists. Remove them here as well, before generating Android targets.
+    rm -f "$src/chrome/android/java/src/org/chromium/chrome/browser/SwipeRefreshHandler.java"
+    rm -f "$src/chrome/browser/feed/android/java/src/org/chromium/chrome/browser/feed/"{FeedSwipeRefreshLayout,RefreshIphScrollListener}.java
     cmp chrome/android/chrome_java_sources.gni "$src/chrome/android/chrome_java_sources.gni"
     cmp chrome/android/chrome_java_resources.gni "$src/chrome/android/chrome_java_resources.gni"
 }
@@ -124,6 +129,12 @@ PYTHON
         )
         return 1
     fi
+    "$ninja" -C "$out" -t inputs chrome_public_apk > "$work/apk-inputs.txt"
+    if grep -E '/(SwipeRefreshHandler|FeedSwipeRefreshLayout|RefreshIphScrollListener)\.java$|/third_party/android_swipe_refresh/' "$work/apk-inputs.txt"; then
+        echo "Unexpected Android refresh gesture source in the app" >&2
+        return 1
+    fi
+    echo "Web and feed gestures absent from APK inputs"
     tail -n 3 "$work/plan.log"
     df -h "$work"
     return "$input_status"

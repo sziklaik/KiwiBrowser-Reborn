@@ -63,10 +63,8 @@ import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
 import org.chromium.components.browser_ui.settings.SettingsLauncher;
 import org.chromium.components.browser_ui.styles.SemanticColorUtils;
 import org.chromium.components.browser_ui.widget.displaystyle.UiConfig;
-import org.chromium.components.feature_engagement.EventConstants;
 import org.chromium.components.feature_engagement.Tracker;
 import org.chromium.components.signin.identitymanager.ConsentLevel;
-import org.chromium.third_party.android.swiperefresh.SwipeRefreshLayout;
 import org.chromium.ui.base.ViewUtils;
 import org.chromium.ui.base.WindowAndroid;
 import org.chromium.ui.modelutil.ListModelChangeProcessor;
@@ -82,7 +80,7 @@ import java.util.List;
  * Provides a surface that displays an interest feed rendered list of content suggestions.
  */
 public class FeedSurfaceCoordinator
-        implements FeedSurfaceProvider, FeedBubbleDelegate, SwipeRefreshLayout.OnRefreshListener,
+        implements FeedSurfaceProvider, FeedBubbleDelegate,
                    BackToTopBubbleScrollListener.ResultHandler, SurfaceCoordinator,
                    FeedAutoplaySettingsDelegate, HasContentListener, FeedContentFirstLoadWatcher {
     private static final String TAG = "FeedSurfaceCoordinator";
@@ -142,14 +140,13 @@ public class FeedSurfaceCoordinator
     private @Nullable ScrollableContainerDelegate mScrollableContainerDelegate;
 
     private @Nullable HeaderIphScrollListener mHeaderIphScrollListener;
-    private @Nullable RefreshIphScrollListener mRefreshIphScrollListener;
     private @Nullable BackToTopBubbleScrollListener mBackToTopBubbleScrollListener;
     private @Nullable FeedReliabilityLogger mReliabilityLogger;
     private final PrivacyPreferencesManagerImpl mPrivacyPreferencesManager;
 
     private final Supplier<Toolbar> mToolbarSupplier;
 
-    private FeedSwipeRefreshLayout mSwipeRefreshLayout;
+    private boolean mReloading;
 
     private BackToTopBubble mBackToTopBubble;
 
@@ -248,7 +245,6 @@ public class FeedSurfaceCoordinator
      * @param toolbarSupplier Supplies the {@link Toolbar}.
      * @param surfaceType Type of UI surface embedding the feed. Used for reliability logging.
      * @param embeddingSurfaceCreatedTimeNs Timestamp of creation of the UI surface.
-     * @param swipeRefreshLayout The layout to support pull-to-refresh.
      * @param overScrollDisabled Whether the overscroll effect is disabled.
      * @param viewportView The view that should be used as a container for viewport measurement
      *   purposes, or |null| if the view returned by HybridListRenderer is to be used.
@@ -266,7 +262,7 @@ public class FeedSurfaceCoordinator
             @NewTabPageLaunchOrigin int launchOrigin,
             PrivacyPreferencesManagerImpl privacyPreferencesManager,
             @NonNull Supplier<Toolbar> toolbarSupplier, @SurfaceType int surfaceType,
-            long embeddingSurfaceCreatedTimeNs, @Nullable FeedSwipeRefreshLayout swipeRefreshLayout,
+            long embeddingSurfaceCreatedTimeNs,
             boolean overScrollDisabled, @Nullable ViewGroup viewportView,
             FeedActionDelegate actionDelegate, HelpAndFeedbackLauncher helpAndFeedbackLauncher,
             TabModelSelector tabModelSelector) {
@@ -283,7 +279,6 @@ public class FeedSurfaceCoordinator
         mScrollableContainerDelegate = externalScrollableContainerDelegate;
         mPrivacyPreferencesManager = privacyPreferencesManager;
         mToolbarSupplier = toolbarSupplier;
-        mSwipeRefreshLayout = swipeRefreshLayout;
         mOverScrollDisabled = overScrollDisabled;
         mViewportView = viewportView;
         mActionDelegate = actionDelegate;
@@ -302,16 +297,7 @@ public class FeedSurfaceCoordinator
         mStreamViewResizer =
                 FeedStreamViewResizer.createAndAttach(mActivity, mRecyclerView, mUiConfig);
 
-        // Pull-to-refresh set up.
-        if (mSwipeRefreshLayout != null && mSwipeRefreshLayout.getParent() == null) {
-            mSwipeRefreshLayout.addView(mRecyclerView);
-            mRootView.addView(mSwipeRefreshLayout);
-        } else {
-            mRootView.addView(mRecyclerView);
-        }
-        if (mSwipeRefreshLayout != null) {
-            mSwipeRefreshLayout.addOnRefreshListener(this);
-        }
+        mRootView.addView(mRecyclerView);
 
         mHandler = new Handler(Looper.getMainLooper());
 
@@ -392,15 +378,8 @@ public class FeedSurfaceCoordinator
 
     @Override
     public void destroy() {
-        if (mSwipeRefreshLayout != null) {
-            if (mSwipeRefreshLayout.isRefreshing()) {
-                mSwipeRefreshLayout.setRefreshing(false);
-                updateReloadButtonVisibility(/*isReloading=*/false);
-            }
-            mSwipeRefreshLayout.removeOnRefreshListener(this);
-            mSwipeRefreshLayout.disableSwipe();
-            mSwipeRefreshLayout = null;
-        }
+        if (mReloading) updateReloadButtonVisibility(false);
+        mReloading = false;
         stopBubbleTriggering();
         if (mFeedSurfaceLifecycleManager != null) mFeedSurfaceLifecycleManager.destroy();
         mFeedSurfaceLifecycleManager = null;
@@ -419,21 +398,6 @@ public class FeedSurfaceCoordinator
             mHybridListRenderer.unbind();
         }
         mRootView.removeAllViews();
-    }
-
-    /**
-     * Enables/disables the pull-to-refresh.
-     *
-     * @param enabled Whether the pull-to-refresh should be enabled.
-     */
-    public void enableSwipeRefresh(boolean enabled) {
-        if (mSwipeRefreshLayout != null) {
-            if (enabled) {
-                mSwipeRefreshLayout.enableSwipe(null);
-            } else {
-                mSwipeRefreshLayout.disableSwipe();
-            }
-        }
     }
 
     @Override
@@ -469,24 +433,20 @@ public class FeedSurfaceCoordinator
 
     @Override
     public void reload() {
-        if (ChromeFeatureList.isEnabled(ChromeFeatureList.FEED_INTERACTIVE_REFRESH)) {
-            onRefresh();
+        if (mReloading || !ChromeFeatureList.isEnabled(ChromeFeatureList.FEED_INTERACTIVE_REFRESH)) {
+            return;
         }
-    }
-
-    @Override
-    public void onRefresh() {
+        mReloading = true;
         updateReloadButtonVisibility(/*isReloading=*/true);
         if (mReliabilityLogger != null) {
             mReliabilityLogger.getLaunchLogger().logManualRefresh(
                     SystemClock.elapsedRealtimeNanos());
         }
         mMediator.manualRefresh((Boolean v) -> {
+            if (!mReloading) return;
+            mReloading = false;
             updateReloadButtonVisibility(/*isReloading=*/false);
-            if (mSwipeRefreshLayout == null) return;
-            mSwipeRefreshLayout.setRefreshing(false);
         });
-        getFeatureEngagementTracker().notifyEvent(EventConstants.FEED_SWIPE_REFRESHED);
     }
 
     void updateReloadButtonVisibility(boolean isReloading) {
@@ -660,7 +620,7 @@ public class FeedSurfaceCoordinator
 
     /**
      * Configures header views and properties for feed:
-     * Adds the feed headers, creates the feed lifecycle manager, adds swipe-to-refresh if needed.
+     * Adds the feed headers and creates the feed lifecycle manager.
      */
     void setupHeaders(boolean feedEnabled) {
         // Directly add header views to content manager.
@@ -673,16 +633,10 @@ public class FeedSurfaceCoordinator
             mActionDelegate.onStreamCreated();
             mFeedSurfaceLifecycleManager = mDelegate.createStreamLifecycleManager(mActivity, this);
             headerList.add(mSectionHeaderView);
-            if (mSwipeRefreshLayout != null) {
-                mSwipeRefreshLayout.enableSwipe(mScrollableContainerDelegate);
-            }
         } else {
             if (mFeedSurfaceLifecycleManager != null) {
                 mFeedSurfaceLifecycleManager.destroy();
                 mFeedSurfaceLifecycleManager = null;
-            }
-            if (mSwipeRefreshLayout != null) {
-                mSwipeRefreshLayout.disableSwipe();
             }
         }
         setHeaders(headerList);
@@ -803,9 +757,6 @@ public class FeedSurfaceCoordinator
         }
 
         createHeaderIphScrollListener();
-        if (ChromeFeatureList.isEnabled(ChromeFeatureList.FEED_INTERACTIVE_REFRESH)) {
-            createRefreshIphScrollListener();
-        }
         if (ChromeFeatureList.isEnabled(ChromeFeatureList.FEED_BACK_TO_TOP)) {
             createBackToTopBubbleScrollListener();
         }
@@ -818,15 +769,6 @@ public class FeedSurfaceCoordinator
                     mSectionHeaderView.showMenuIph(helper);
                 });
         mScrollableContainerDelegate.addScrollListener(mHeaderIphScrollListener);
-    }
-
-    private void createRefreshIphScrollListener() {
-        mRefreshIphScrollListener =
-                new RefreshIphScrollListener(this, mScrollableContainerDelegate, () -> {
-                    UserEducationHelper helper = new UserEducationHelper(mActivity, mHandler);
-                    mSwipeRefreshLayout.showIPH(helper);
-                });
-        mScrollableContainerDelegate.addScrollListener(mRefreshIphScrollListener);
     }
 
     private void createBackToTopBubbleScrollListener() {
@@ -844,10 +786,6 @@ public class FeedSurfaceCoordinator
             if (mHeaderIphScrollListener != null) {
                 mScrollableContainerDelegate.removeScrollListener(mHeaderIphScrollListener);
                 mHeaderIphScrollListener = null;
-            }
-            if (mRefreshIphScrollListener != null) {
-                mScrollableContainerDelegate.removeScrollListener(mRefreshIphScrollListener);
-                mRefreshIphScrollListener = null;
             }
             if (mBackToTopBubbleScrollListener != null) {
                 mScrollableContainerDelegate.removeScrollListener(mBackToTopBubbleScrollListener);
@@ -904,10 +842,7 @@ public class FeedSurfaceCoordinator
 
     @Override
     public boolean canScrollUp() {
-        // mSwipeRefreshLayout is set to NULL when this instance is destroyed, but
-        // RefreshIphScrollListener.onHeaderOffsetChanged may still be triggered which will call
-        // into this method.
-        return (mSwipeRefreshLayout == null) ? true : mSwipeRefreshLayout.canScrollVertically(-1);
+        return mRecyclerView != null && mRecyclerView.canScrollVertically(-1);
     }
 
     @Override
