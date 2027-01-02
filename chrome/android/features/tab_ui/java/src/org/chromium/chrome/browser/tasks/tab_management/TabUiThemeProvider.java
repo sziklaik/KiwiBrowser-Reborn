@@ -6,6 +6,7 @@ package org.chromium.chrome.browser.tasks.tab_management;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.graphics.Color;
 
@@ -27,6 +28,19 @@ import org.chromium.components.browser_ui.styles.SemanticColorUtils;
  */
 public class TabUiThemeProvider {
     private static final String TAG = "TabUiThemeProvider";
+
+    // The old stack uses a neutral frame even on the current tab. Android's
+    // dynamic primary color belongs to the grid, not the page preview.
+    static boolean isDarkPage(Context context, boolean incognito) {
+        int mode = context.getResources().getConfiguration().uiMode;
+        return incognito || (mode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    static @ColorInt int getPageColor(Context context, boolean incognito) {
+        return isDarkPage(context, incognito) ? Color.BLACK : Color.WHITE;
+    }
+
     /**
      * Returns the color to use for the tab grid card view background based on incognito mode.
      *

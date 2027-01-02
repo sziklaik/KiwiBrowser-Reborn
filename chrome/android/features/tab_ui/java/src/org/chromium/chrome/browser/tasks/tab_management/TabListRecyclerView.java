@@ -22,6 +22,7 @@ import android.util.Pair;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -228,11 +229,60 @@ class TabListRecyclerView
 
     private int mStackHeight;
     private int mStackCount;
+    private @Nullable TabListCoordinator.PageStack mPageStack;
+    private @Nullable ScaleGestureDetector mStackScale;
+    private boolean mPinching;
+
+    boolean isVerticalStack() {
+        return mPageStack != null;
+    }
+
+    boolean isPageOverview() {
+        return isVerticalStack() || mSelectedPage != null;
+    }
+
+    void setStackedPages(TabListCoordinator.PageStack stack) {
+        mPageStack = stack;
+        addItemDecoration(stack);
+        mStackScale = new ScaleGestureDetector(getContext(),
+                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override
+                    public boolean onScale(ScaleGestureDetector detector) {
+                        float factor = detector.getScaleFactor();
+                        if (factor > 0 && !isComputingLayout()
+                                && stack.setSpread(stack.getSpread() * factor)) {
+                            invalidateItemDecorations();
+                        }
+                        return true;
+                    }
+                });
+        mStackScale.setQuickScaleEnabled(false);
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        if (isPageOverview() && MeasureSpec.getMode(widthSpec) == MeasureSpec.EXACTLY
+                && MeasureSpec.getMode(heightSpec) == MeasureSpec.EXACTLY) {
+            int edge = getPaddingLeft();
+            if (isVerticalStack()) {
+                // The document itself occupies 90% of the viewport, including
+                // after a rotation or a multi-window resize.
+                float density = getResources().getDisplayMetrics().density;
+                edge = Math.max(0, Math.round(MeasureSpec.getSize(widthSpec) * 0.05f)
+                        - Math.round(ClosableTabGridView.PAGE_FRAME_DP * density)
+                        - Math.round(ClosableTabGridView.PAGE_EDGE_DP * density));
+            }
+            int top = Math.round(MeasureSpec.getSize(heightSpec) * 0.01f);
+            if (getPaddingLeft() != edge || getPaddingTop() != top || getPaddingBottom() != 0) {
+                setPadding(edge, top, edge, 0);
+            }
+        }
+        super.onMeasure(widthSpec, heightSpec);
+    }
 
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-        if (getItemDecorationCount() > 0
-                && getItemDecorationAt(0) instanceof TabListCoordinator.PageStack) {
+        if (isVerticalStack()) {
             int height = bottom - top - getPaddingTop() - getPaddingBottom();
             int count = getAdapter() == null ? 0 : getAdapter().getItemCount();
             // RecyclerView caches insets. A rotation or closing the last page
@@ -255,7 +305,30 @@ class TabListRecyclerView
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) endPageAlignment();
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            endPageAlignment();
+            mPinching = false;
+        }
+        if (mStackScale != null) {
+            if (action == MotionEvent.ACTION_POINTER_DOWN && !mPinching && getChildCount() > 1) {
+                // A second finger changes the spacing, never the active tab. Cancel
+                // the gesture already sent to a card or its close button first.
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                stopScroll();
+                mPinching = true;
+            }
+            mStackScale.onTouchEvent(event);
+            if (mPinching) {
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    mPinching = false;
+                }
+                return true;
+            }
+        }
         return super.dispatchTouchEvent(event);
     }
 
@@ -288,6 +361,7 @@ class TabListRecyclerView
     void startShowing(boolean animate) {
         assert mFadeOutAnimator == null;
         mListener.startedShowing(animate);
+        if (mPageStack != null && mPageStack.setSpread(1f)) invalidateItemDecorations();
 
         long duration = TabUiFeatureUtilities.isTabToGtsAnimationEnabled()
                 ? FINAL_FADE_IN_DURATION_MS
@@ -392,7 +466,8 @@ class TabListRecyclerView
     }
 
     void setBottomPadding(int bottomPadding) {
-        setPadding(getPaddingLeft(), getPaddingTop(), getPaddingRight(), bottomPadding);
+        setPadding(getPaddingLeft(), getPaddingTop(), getPaddingRight(),
+                isPageOverview() ? 0 : bottomPadding);
     }
 
     /**

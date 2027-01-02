@@ -5,7 +5,6 @@
 package org.chromium.chrome.browser.tasks.tab_management;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.graphics.Rect;
 import android.util.Size;
 import android.view.LayoutInflater;
@@ -89,31 +88,41 @@ public class TabListCoordinator
     private OnLayoutChangeListener mListLayoutListener;
     private boolean mLayoutListenerRegistered;
 
-    // The old phone switcher draws rectangular page previews. Do not change the
-    // theme shared with tab groups, the editor, or the modern grid.
-    private static void preparePage(ViewGroup group, boolean horizontal) {
-        int inset = Math.round(5 * group.getResources().getDisplayMetrics().density);
-        for (int id : new int[] {R.id.card_view, R.id.background_view}) {
-            View frame = group.findViewById(id);
-            // The binder still applies the current normal, selected or incognito tint.
-            frame.setBackgroundColor(Color.WHITE);
-            ((ViewGroup.MarginLayoutParams) frame.getLayoutParams())
-                    .setMargins(inset, inset, inset, inset);
-        }
-        if (horizontal) group.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
-    }
-
+    // The visible part of a stacked card is its distance to the next header.
+    // Keep a full-height last card so it can also be scrolled up to read it.
     static class PageStack extends RecyclerView.ItemDecoration {
-        static int step(RecyclerView parent) {
-            int height = availableHeight(parent);
-            float density = parent.getResources().getDisplayMetrics().density;
-            return Math.min(height / 2, Math.max(Math.round(56 * density),
-                    Math.min(height / 4, Math.round(136 * density))));
+        private float mSpread = 1f;
+
+        boolean setSpread(float spread) {
+            float next = Math.max(0.5f, Math.min(2f, spread));
+            if (mSpread == next) return false;
+            mSpread = next;
+            return true;
         }
 
-        private static int availableHeight(RecyclerView parent) {
-            return Math.max(0, parent.getMeasuredHeight() - parent.getPaddingTop()
-                            - parent.getPaddingBottom());
+        float getSpread() {
+            return mSpread;
+        }
+
+        static int spacing(int height, float density, int count, int position, float spread) {
+            if (count < 2 || height <= 0) return height;
+            // Keep the title and close target exposed on a short or split screen.
+            float minimum = Math.min(height / 2f, 56 * density);
+            float content = Math.max(0, height - ClosableTabGridView.PAGE_HEADER_DP * density);
+            float step = Math.max(Math.max(0.26f * height, 120 * density),
+                    (content - 20 * density) / (count * 0.8f));
+            // Fit a small stack in the viewport. The top interval compresses
+            // progressively, leaving the foreground previews more room.
+            if (position == 0 && count <= 4) {
+                float remaining = Math.max(0, height - (count - 1) * step);
+                float warp = 0.4f * content;
+                if (remaining < warp) {
+                    float distance = warp - remaining;
+                    remaining += distance * distance / (4 * warp);
+                }
+                step = Math.min(step, remaining);
+            }
+            return Math.round(Math.max(minimum, Math.min(height - minimum, step * spread)));
         }
 
         @Override
@@ -121,18 +130,19 @@ public class TabListCoordinator
                 Rect outRect, View view, RecyclerView parent, RecyclerView.State state) {
             outRect.setEmpty();
             int position = parent.getChildLayoutPosition(view);
-            int height = availableHeight(parent);
+            int height = parent.getMeasuredHeight() - parent.getPaddingTop()
+                    - parent.getPaddingBottom();
             if (!(view instanceof ClosableTabGridView) || position == RecyclerView.NO_POSITION
-                    || height == 0) {
+                    || height <= 0) {
                 return;
             }
 
-            // Leave room for the preceding header even when opening on the last tab.
-            // Only the last card consumes its entire height in the scrolling direction.
-            int step = step(parent);
-            int page = state.getItemCount() > 1 ? height - step : height;
-            view.getLayoutParams().height = page;
-            if (position + 1 < state.getItemCount()) outRect.bottom = step - page;
+            view.getLayoutParams().height = height;
+            if (position + 1 < state.getItemCount()) {
+                float density = parent.getResources().getDisplayMetrics().density;
+                outRect.bottom =
+                        spacing(height, density, state.getItemCount(), position, mSpread) - height;
+            }
         }
     }
 
@@ -194,13 +204,7 @@ public class TabListCoordinator
             mAdapter.registerType(UiType.CLOSABLE, parent -> {
                 ViewGroup group = (ViewGroup) LayoutInflater.from(context).inflate(
                         R.layout.closable_tab_grid_card_item, parentView, false);
-                if (pagePreview) {
-                    // The group-capable vertical style keeps the grid theme.
-                    boolean square = !"classic".equals(style);
-                    if (square) preparePage(group, horizontal);
-                    TabGridThumbnailView thumbnail = group.findViewById(R.id.tab_thumbnail);
-                    thumbnail.usePagePreview(square);
-                }
+                if (pagePreview) ((ClosableTabGridView) group).preparePage(horizontal);
                 if (mMode == TabListMode.CAROUSEL) {
                     group.getLayoutParams().width = context.getResources().getDimensionPixelSize(
                             R.dimen.tab_carousel_card_width);
@@ -317,7 +321,7 @@ public class TabListCoordinator
                     new PagerSnapHelper().attachToRecyclerView(mRecyclerView);
                 } else if (pagePreview) {
                     mRecyclerView.setSaveEnabled(false);
-                    mRecyclerView.addItemDecoration(new PageStack());
+                    mRecyclerView.setStackedPages(new PageStack());
                 }
                 mMediator.registerOrientationListener(gridLayoutManager);
                 mMediator.updateSpanCount(gridLayoutManager,

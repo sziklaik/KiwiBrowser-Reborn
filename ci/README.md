@@ -105,8 +105,12 @@ but runs in a separate world from the site's own JavaScript. Browser,
 extension and Web Store documents do not accept these actions.
 
 The phone overview uses the tab management module for every style.
-**Default** and **Original** stack square-cornered previews vertically. The
-spacing adapts to the available height. In **Horizontal**, swipe sideways to
+**Default** and **Original** stack square-cornered previews vertically. Each
+document uses 90% of the screen width. The spacing adapts to the window and
+tab count. Spread or pinch two fingers to change the spacing while browsing
+the stack. Reopen the switcher to restore the initial spacing. The current
+tab keeps its selected state without tinting its header or border. The same
+page styling applies in **Vertical**. In **Horizontal**, swipe sideways to
 switch previews or vertically to close one. The regular tab overview menu
 opens the existing clear browsing data screen for confirmation. **Vertical** and
 **Grid** support groups. **List** shows compact rows. **Desktop** places a

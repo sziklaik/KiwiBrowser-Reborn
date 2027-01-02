@@ -13,7 +13,6 @@ import android.view.ViewGroup;
 
 import org.chromium.chrome.browser.tab.TabUtils;
 import org.chromium.chrome.browser.tasks.ReturnToChromeUtil;
-import org.chromium.components.browser_ui.styles.ChromeColors;
 import org.chromium.components.browser_ui.widget.RoundedCornerImageView;
 
 /**
@@ -24,16 +23,14 @@ import org.chromium.components.browser_ui.widget.RoundedCornerImageView;
  */
 public class TabGridThumbnailView extends RoundedCornerImageView {
     private boolean mPagePreview;
-    private boolean mSquarePreview;
 
     public TabGridThumbnailView(Context context, AttributeSet attrs) {
         super(context, attrs);
     }
 
-    void usePagePreview(boolean square) {
+    void usePagePreview() {
         mPagePreview = true;
-        mSquarePreview = square;
-        if (square) setRoundedCorners(0, 0, 0, 0);
+        setRoundedCorners(0, 0, 0, 0);
         setScaleType(ScaleType.MATRIX);
         setAdjustViewBounds(false);
         getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -91,19 +88,16 @@ public class TabGridThumbnailView extends RoundedCornerImageView {
      * @param isSelected Whether the thumbnail is on a selected tab.
      */
     void setColorThumbnailPlaceHolder(boolean isIncognito, boolean isSelected) {
-        ColorDrawable placeHolder =
-                new ColorDrawable(TabUiThemeProvider.getMiniThumbnailPlaceHolderColor(
-                        getContext(), isIncognito, isSelected));
         if (mPagePreview) {
-            // A thumbnail left by the previous version can be shorter than the card.
-            int surface = ChromeColors.getPrimaryBackgroundColor(getContext(), isIncognito);
-            if (mSquarePreview) {
-                setBackgroundColor(surface);
-            } else {
-                setRoundedFillColor(surface);
-            }
+            // The empty state and uncovered area under a cached thumbnail must
+            // match the page frame, even when that page is selected.
+            int color = TabUiThemeProvider.getPageColor(getContext(), isIncognito);
+            setBackgroundColor(color);
+            setImageDrawable(new ColorDrawable(color));
+            return;
         }
-        setImageDrawable(placeHolder);
+        setImageDrawable(new ColorDrawable(TabUiThemeProvider.getMiniThumbnailPlaceHolderColor(
+                getContext(), isIncognito, isSelected)));
     }
 
     /**

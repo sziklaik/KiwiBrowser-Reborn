@@ -41,18 +41,22 @@ class TabListContainerViewBinder {
                 view.startHiding(model.get(ANIMATE_VISIBILITY_CHANGES));
             }
         } else if (IS_INCOGNITO == propertyKey) {
-            view.setBackgroundColor(ChromeColors.getPrimaryBackgroundColor(
-                    view.getContext(), model.get(IS_INCOGNITO)));
+            boolean incognito = model.get(IS_INCOGNITO);
+            view.setBackgroundColor(view.isPageOverview()
+                            ? TabUiThemeProvider.getPageColor(view.getContext(), incognito)
+                            : ChromeColors.getPrimaryBackgroundColor(view.getContext(), incognito));
         } else if (VISIBILITY_LISTENER == propertyKey) {
             view.setVisibilityListener(model.get(VISIBILITY_LISTENER));
         } else if (INITIAL_SCROLL_INDEX == propertyKey) {
             // RecyclerView#scrollToPosition(int) behaves incorrectly first time after cold start.
             int index = (Integer) model.get(INITIAL_SCROLL_INDEX);
             LinearLayoutManager manager = (LinearLayoutManager) view.getLayoutManager();
-            boolean stacked = view.getItemDecorationCount() > 0
-                    && view.getItemDecorationAt(0) instanceof TabListCoordinator.PageStack;
-            int offset = index > 0 && stacked ? TabListCoordinator.PageStack.step(view) : 0;
-            manager.scrollToPositionWithOffset(index, offset);
+            if (view.isVerticalStack()) {
+                // Anchor at a real adapter position even before the first measurement.
+                // Keep up to two preceding pages accessible above the selected page.
+                index = Math.max(0, index - 2);
+            }
+            manager.scrollToPositionWithOffset(index, 0);
         } else if (TOP_MARGIN == propertyKey) {
             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();
             final int newTopMargin = model.get(TOP_MARGIN);

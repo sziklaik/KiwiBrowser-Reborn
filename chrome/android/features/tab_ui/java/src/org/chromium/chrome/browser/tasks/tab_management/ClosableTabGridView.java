@@ -11,9 +11,16 @@ import android.animation.ObjectAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Path;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.PathShape;
 import android.util.AttributeSet;
+import android.util.TypedValue;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.TextView;
 
 import androidx.annotation.IntDef;
 import androidx.annotation.VisibleForTesting;
@@ -30,6 +37,9 @@ import java.lang.ref.WeakReference;
  * button setup and animation.
  */
 public class ClosableTabGridView extends ViewLookupCachingFrameLayout {
+    static final int PAGE_HEADER_DP = 46;
+    static final int PAGE_FRAME_DP = 4;
+    static final int PAGE_EDGE_DP = 3;
     private static final long RESTORE_ANIMATION_DURATION_MS = 50;
     private static final float ZOOM_IN_SCALE = 0.8f;
     @IntDef({AnimationStatus.SELECTED_CARD_ZOOM_IN, AnimationStatus.SELECTED_CARD_ZOOM_OUT,
@@ -68,6 +78,75 @@ public class ClosableTabGridView extends ViewLookupCachingFrameLayout {
             bitmap.recycle();
         }
         actionButton.setImageBitmap(sCloseButtonBitmapWeakRef.get());
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    // Work in the existing card layout so click, swipe, accessibility and
+    // incognito state continue to use the same tab model as the grid.
+    void preparePage(boolean horizontal) {
+        int inset = dp(PAGE_FRAME_DP);
+        int edge = dp(PAGE_EDGE_DP);
+        int header = dp(PAGE_HEADER_DP);
+        for (int id : new int[] {R.id.card_view, R.id.background_view}) {
+            View frame = fastFindViewById(id);
+            frame.setBackground(new GradientDrawable());
+            ((ViewGroup.MarginLayoutParams) frame.getLayoutParams())
+                    .setMargins(inset, 0, inset, 0);
+        }
+
+        ImageView icon = (ImageView) fastFindViewById(R.id.tab_favicon);
+        icon.setAdjustViewBounds(false);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.getLayoutParams().height = header;
+        icon.getLayoutParams().width = dp(36);
+        icon.setPaddingRelative(dp(12), dp(15), dp(8), dp(15));
+
+        TextView title = (TextView) fastFindViewById(R.id.tab_title);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        title.setTypeface(android.graphics.Typeface.DEFAULT);
+        title.setMinHeight(header);
+        ((ViewGroup.MarginLayoutParams) title.getLayoutParams()).setMarginEnd(dp(44));
+
+        TabGridThumbnailView preview = (TabGridThumbnailView) fastFindViewById(R.id.tab_thumbnail);
+        preview.usePagePreview();
+        ((ViewGroup.MarginLayoutParams) preview.getLayoutParams()).setMargins(edge, 0, edge, edge);
+        fastFindViewById(R.id.divider_view).setVisibility(GONE);
+
+        // A 16 dp circular glyph centered in a 48 dp touch target.
+        ImageView close = (ImageView) fastFindViewById(R.id.action_button);
+        ((ViewGroup.MarginLayoutParams) close.getLayoutParams()).setMargins(0, 0, 0, 0);
+        close.getLayoutParams().width = dp(48);
+        close.getLayoutParams().height = dp(48);
+        close.setScaleType(ImageView.ScaleType.CENTER);
+        close.setImageDrawable(pageCloseIcon());
+        if (horizontal) getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
+    }
+
+    private ShapeDrawable pageCloseIcon() {
+        Path path = new Path();
+        path.setFillType(Path.FillType.EVEN_ODD);
+        path.addCircle(8f, 8f, 8f, Path.Direction.CW);
+        path.moveTo(4f, 5.2f);
+        path.lineTo(5.2f, 4f);
+        path.lineTo(8f, 6.8f);
+        path.lineTo(10.8f, 4f);
+        path.lineTo(12f, 5.2f);
+        path.lineTo(9.2f, 8f);
+        path.lineTo(12f, 10.8f);
+        path.lineTo(10.8f, 12f);
+        path.lineTo(8f, 9.2f);
+        path.lineTo(5.2f, 12f);
+        path.lineTo(4f, 10.8f);
+        path.lineTo(6.8f, 8f);
+        path.close();
+        ShapeDrawable glyph = new ShapeDrawable(new PathShape(path, 16f, 16f));
+        glyph.setIntrinsicWidth(dp(16));
+        glyph.setIntrinsicHeight(dp(16));
+        glyph.getPaint().setAntiAlias(true);
+        return glyph;
     }
 
     /**

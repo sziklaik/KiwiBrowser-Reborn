@@ -410,8 +410,8 @@ def check_page_corners(tree, name):
     if name == "horizontal" and bottom - top < 0.9 * (end - start):
         raise AssertionError("Horizontal preview does not use the available height")
 
-    # Measure inside the header, above the title, close icon and favicon.
-    # A rounded card exposes the overview surface at both sample points.
+    # The legacy frame uses the same neutral palette for every page, even
+    # when the selected page and the surface share the same background.
     raw = adb("exec-out", "screencap")
     width, height, fmt = struct.unpack_from("<III", raw)
     offset = len(raw) - width * height * 4
@@ -426,9 +426,11 @@ def check_page_corners(tree, name):
 
     header = color((left + right) // 2)
     corners = [color(left + 2), color(right - 3)]
-    background = color(left - 2)
-    if max(abs(a - b) for a, b in zip(header, background)) < 20:
-        raise AssertionError("Selected card indistinguishable from background")
+    if min(header) < 245 or max(header) - min(header) > 4:
+        raise AssertionError(f"Expected a white {name} header, found {header}")
+    x1, _, x2, _ = bounds(cards[0], "tab_thumbnail")
+    if name != "horizontal" and abs((x2 - x1) / width - 0.9) > 0.015:
+        raise AssertionError(f"Unexpected {name} preview width: {x2 - x1}/{width}")
     if any(max(abs(a - b) for a, b in zip(header, c)) > 8 for c in corners):
         raise AssertionError(f"{name} corners {corners} differ from header {header}")
     # The Extensions fixture has a light page down to the last row. A short
@@ -520,7 +522,7 @@ def check_tab_styles():
         if name != "default":
             page = switch_layout(page, title, name)
         overview = tap(page, "tab_switcher_button", "overview-" + name, 5)
-        if name in ("default", "original", "horizontal"):
+        if name in ("default", "original", "vertical", "horizontal"):
             check_page_corners(overview, name)
         if name == "horizontal":
             # Preserve the first failure, and collect subsequent pages too. This

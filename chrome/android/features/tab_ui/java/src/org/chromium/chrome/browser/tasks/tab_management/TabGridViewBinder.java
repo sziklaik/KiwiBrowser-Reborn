@@ -9,6 +9,7 @@ import static org.chromium.chrome.browser.tasks.tab_management.TabListModel.Card
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.Size;
 import android.view.View;
@@ -444,6 +445,12 @@ class TabGridViewBinder {
     private static void updateFavicon(ViewLookupCachingFrameLayout rootView, PropertyModel model) {
         TabListFaviconProvider.TabFavicon favicon = model.get(TabProperties.FAVICON);
         ImageView faviconView = (ImageView) rootView.fastFindViewById(R.id.tab_favicon);
+        TabGridThumbnailView thumbnail =
+                (TabGridThumbnailView) rootView.fastFindViewById(R.id.tab_thumbnail);
+        if (thumbnail.isPagePreview()) {
+            faviconView.setImageDrawable(favicon == null ? null : favicon.getDefaultDrawable());
+            return;
+        }
         if (favicon == null) {
             faviconView.setImageDrawable(null);
             faviconView.setPadding(0, 0, 0, 0);
@@ -467,6 +474,23 @@ class TabGridViewBinder {
                 (TabGridThumbnailView) rootView.fastFindViewById(R.id.tab_thumbnail);
         ChromeImageView backgroundView =
                 (ChromeImageView) rootView.fastFindViewById(R.id.background_view);
+
+        if (thumbnail.isPagePreview()) {
+            boolean dark = TabUiThemeProvider.isDarkPage(cardView.getContext(), isIncognito);
+            int color = TabUiThemeProvider.getPageColor(cardView.getContext(), isIncognito);
+            GradientDrawable frame = (GradientDrawable) cardView.getBackground();
+            frame.setColor(color);
+            frame.setStroke(1, dark ? 0xFF080808 : 0xFFDADCE0);
+            titleView.setTextColor(dark ? 0xFFE0E0E0 : 0xFF202124);
+            thumbnail.setBackgroundColor(color);
+            if (thumbnail.isPlaceHolder()) {
+                thumbnail.setColorThumbnailPlaceHolder(isIncognito, isSelected);
+            }
+            if (TabUiFeatureUtilities.isTabGroupsAndroidEnabled(rootView.getContext())) {
+                ((GradientDrawable) backgroundView.getBackground()).setColor(color);
+            }
+            return;
+        }
 
         cardView.getBackground().mutate();
         final @ColorInt int backgroundColor = TabUiThemeProvider.getCardViewBackgroundColor(
@@ -493,6 +517,14 @@ class TabGridViewBinder {
     private static void updateColorForActionButton(
             ViewLookupCachingFrameLayout rootView, boolean isIncognito, boolean isSelected) {
         ImageView actionButton = (ImageView) rootView.fastFindViewById(R.id.action_button);
+        TabGridThumbnailView thumbnail =
+                (TabGridThumbnailView) rootView.fastFindViewById(R.id.tab_thumbnail);
+        if (thumbnail.isPagePreview()) {
+            boolean dark = TabUiThemeProvider.isDarkPage(actionButton.getContext(), isIncognito);
+            ApiCompatibilityUtils.setImageTintList(actionButton,
+                    ColorStateList.valueOf(dark ? 0xFFC7C7C7 : 0xFF5F6368));
+            return;
+        }
         ApiCompatibilityUtils.setImageTintList(actionButton,
                 TabUiThemeProvider.getActionButtonTintList(
                         actionButton.getContext(), isIncognito, isSelected));
