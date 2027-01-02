@@ -45,8 +45,7 @@ OverscrollRefresh::OverscrollRefresh(OverscrollRefreshHandler* handler,
 OverscrollRefresh::OverscrollRefresh()
     : edge_width_(kDefaultNavigationEdgeWidth), handler_(nullptr) {}
 
-OverscrollRefresh::~OverscrollRefresh() {
-}
+OverscrollRefresh::~OverscrollRefresh() = default;
 
 void OverscrollRefresh::Reset() {
   scroll_state_.Reset();

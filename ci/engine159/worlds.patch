@@ -1,0 +1,37 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/common/ChromeIsolatedWorldIds.java b/chrome/android/java/src/org/chromium/chrome/browser/common/ChromeIsolatedWorldIds.java
+index de075fe..e4c4b30 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/common/ChromeIsolatedWorldIds.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/common/ChromeIsolatedWorldIds.java
+@@ -26,6 +26,8 @@ import java.lang.annotation.RetentionPolicy;
+     ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_AUTOFILL_CUSTOM_FORM_CONTROLS,
+     ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_ACTOR,
+     ChromeIsolatedWorldIds.ISOLATED_WORLD_UNUSED_MAC,
++    ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_KIWI_ACTION,
++    ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_KIWI_PAGE,
+     ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_UNUSED_EXTENSIONS
+ })
+ @Retention(RetentionPolicy.SOURCE)
+@@ -38,6 +40,8 @@ public @interface ChromeIsolatedWorldIds {
+             IsolatedWorldIds.ISOLATED_WORLD_ID_CONTENT_END + 4;
+     int ISOLATED_WORLD_ID_ACTOR = IsolatedWorldIds.ISOLATED_WORLD_ID_CONTENT_END + 5;
+     int ISOLATED_WORLD_UNUSED_MAC = IsolatedWorldIds.ISOLATED_WORLD_ID_CONTENT_END + 6;
+-    int ISOLATED_WORLD_ID_UNUSED_EXTENSIONS = IsolatedWorldIds.ISOLATED_WORLD_ID_CONTENT_END + 7;
++    int ISOLATED_WORLD_ID_KIWI_ACTION = IsolatedWorldIds.ISOLATED_WORLD_ID_CONTENT_END + 7;
++    int ISOLATED_WORLD_ID_KIWI_PAGE = IsolatedWorldIds.ISOLATED_WORLD_ID_CONTENT_END + 8;
++    int ISOLATED_WORLD_ID_UNUSED_EXTENSIONS = IsolatedWorldIds.ISOLATED_WORLD_ID_CONTENT_END + 9;
+ }
+ // LINT.ThenChange(//chrome/common/chrome_isolated_world_ids.h)
+diff --git a/chrome/common/chrome_isolated_world_ids.h b/chrome/common/chrome_isolated_world_ids.h
+index a095f3c..a58fbdd 100644
+--- a/chrome/common/chrome_isolated_world_ids.h
++++ b/chrome/common/chrome_isolated_world_ids.h
+@@ -30,6 +30,9 @@ enum ChromeIsolatedWorldIDs {
+   ISOLATED_WORLD_ID_APPLESCRIPT,
+ #endif  // BUILDFLAG(IS_MAC)
+
++  ISOLATED_WORLD_ID_KIWI_ACTION = content::ISOLATED_WORLD_ID_CONTENT_END + 7,
++  ISOLATED_WORLD_ID_KIWI_PAGE = content::ISOLATED_WORLD_ID_CONTENT_END + 8,
++
+   // Numbers for isolated worlds for extensions are set in
+   // extensions/renderer/script_injection.cc, and are are greater than or equal
+   // to this number.

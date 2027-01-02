@@ -1,3 +1,4 @@
+---
 name: Kiwi Chromium 159 engine
 on:
   workflow_dispatch:
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   engine:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -26,7 +27,8 @@ jobs:
         run: |
           set -euo pipefail
           bash -n ci/engine159/build.sh
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo rm -rf /usr/local/share/boost /opt/hostedtoolcache/CodeQL
           if ! command -v ninja; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ninja-build

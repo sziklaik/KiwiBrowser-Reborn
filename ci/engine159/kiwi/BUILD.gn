@@ -2,13 +2,40 @@
 # activities, omnibox, settings or resource overlays belong in this target.
 import("//build/config/android/rules.gni")
 import("//extensions/buildflags/buildflags.gni")
+import("//third_party/jni_zero/jni_zero.gni")
 
 assert(is_android && enable_extensions_core)
 
+page_sources = [ "java/src/org/chromium/kiwi/KiwiPage.java" ]
+
+generate_jni("kiwi_page_jni") {
+  sources = page_sources
+}
+
+source_set("kiwi_native") {
+  sources = [
+    "isolated_worlds.h",
+    "kiwi_bridge.cc",
+    "page_preferences.h",
+  ]
+  deps = [
+    ":kiwi_page_jni",
+    "//base",
+    "//components/sessions",
+    "//content/public/browser",
+    "//content/public/common",
+    "//extensions/browser",
+    "//extensions/common",
+    "//url",
+  ]
+}
+
 android_library("kiwi_contents_java") {
-  sources = [ "java/src/org/chromium/kiwi/KiwiPage.java" ]
+  sources = page_sources
+  srcjar_deps = [ ":kiwi_page_jni" ]
   deps = [
     "//content/public/android:content_java",
+    "//third_party/jni_zero:jni_zero_java",
     "//ui/android:ui_java",
     "//url:gurl_java",
   ]
@@ -17,6 +44,7 @@ android_library("kiwi_contents_java") {
 group("engine") {
   deps = [
     ":kiwi_contents_java",
+    ":kiwi_native",
     "//components/embedder_support:user_agent",
     "//content",
     "//extensions/browser",

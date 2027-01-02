@@ -41,13 +41,28 @@ compile() {
     git apply "$stage/scroll.patch"
     cp "$stage"/overscroll_refresh.{cc,h} ui/android/
     cp -R "$stage/kiwi" .
+    git apply "$stage/worlds.patch"
+    python3 "$stage/share-page-settings.py" "$stage/../.."
     mkdir -p "$out"
     cp "$stage/args.gn" "$out/"
     local gn=buildtools/linux64/gn
-    "$gn" gen "$out" --fail-on-unused-args --root-target=//kiwi:engine --root-pattern=//kiwi:engine
+    # Android build-config actions also refer to generated test metadata.
+    # Generate the complete graph, then select only the Kiwi targets in Ninja.
+    cat >> BUILD.gn <<'GN'
+
+if (current_toolchain == default_toolchain) {
+  group("kiwi_engine") {
+    deps = [ "//kiwi:engine" ]
+  }
+}
+GN
+    "$gn" gen "$out" --fail-on-unused-args
     "$gn" desc "$out" //kiwi:engine deps --all > "$work/deps.txt"
     for dep in //extensions/browser //extensions/renderer //content/public/android:content_java //components/embedder_support:user_agent; do
-        grep -Fq "$dep" "$work/deps.txt"
+        if ! grep -Fq "$dep" "$work/deps.txt"; then
+            echo "Missing dependency $dep" >&2
+            exit 1
+        fi
     done
     if grep -E '^[[:space:]]*//chrome/android(:|/)' "$work/deps.txt"; then
         echo "Unexpected dependency on Chrome Android UI" >&2
@@ -55,10 +70,27 @@ compile() {
     fi
     ninja -C "$out" -t targets all > "$work/targets"
     local object target
-    local -a goals=(kiwi:kiwi_contents_java)
-    for object in overscroll_refresh gesture_detector gesture_configuration_android gesture_provider input_handler_proxy user_agent_utils; do
-        target=$(awk -F: -v file="/$object.o" 'index($1,"obj/")==1 && substr($1,length($1)-length(file)+1)==file {print $1; exit}' "$work/targets")
-        test -n "$target" || { echo "Missing native target $object"; exit 1; }
+    local -a goals=()
+    for target in kiwi:kiwi_contents_java kiwi/kiwi_contents_java; do
+        if grep -Fq "$target: " "$work/targets"; then
+            goals+=("$target")
+            break
+        fi
+    done
+    if (( ! ${#goals[@]} )); then
+        grep 'kiwi_contents_java' "$work/targets" | tail -n 15
+        echo 'Missing Java target' >&2
+        exit 1
+    fi
+    for object in kiwi_bridge overscroll_refresh gesture_detector gesture_configuration_android gesture_provider input_handler_proxy user_agent_utils; do
+        target=$(awk -F: -v file="$object" '
+            $1 ~ /^obj\// && $1 ~ ("[/.]" file "[.]o$") {print $1; exit}
+        ' "$work/targets")
+        if [[ -z "$target" ]]; then
+            echo "Missing native target $object" >&2
+            grep -F "$object" "$work/targets" | tail -n 15
+            exit 1
+        fi
         goals+=("$target")
     done
     printf 'Engine target %s\n' "${goals[@]}"
