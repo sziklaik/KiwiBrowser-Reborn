@@ -249,6 +249,19 @@ public class TabUtils {
      * @return Aspect ratio for the grid tab card.
      */
     public static float getTabThumbnailAspectRatio(Context context) {
+        // The native capture and the JPEG cache both crop to this ratio. A page
+        // preview cannot recover the lower part of a tab from a short grid bitmap.
+        if (TabUiFeatureUtilities.usesPagePreviews()
+                && !DeviceFormFactor.isNonMultiDisplayContextOnTablet(context)) {
+            Resources resources = context.getResources();
+            Configuration config = resources.getConfiguration();
+            float controls = resources.getDimension(R.dimen.custom_tabs_control_container_height)
+                    / resources.getDisplayMetrics().density;
+            float height = config.screenHeightDp - controls;
+            if (config.screenWidthDp > 0 && height > 0) {
+                return MathUtils.clamp(config.screenWidthDp / height, 0.5f, 2.0f);
+            }
+        }
         if (TabUiFeatureUtilities.isTabletGridTabSwitcherPolishEnabled(context)
                 && context.getResources().getConfiguration().orientation
                         == Configuration.ORIENTATION_LANDSCAPE) {

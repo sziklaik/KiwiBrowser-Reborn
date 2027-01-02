@@ -5,12 +5,15 @@
 package org.chromium.chrome.browser.tasks.tab_management;
 
 import android.content.Context;
+import android.graphics.Matrix;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
 import android.view.ViewGroup;
 
 import org.chromium.chrome.browser.tab.TabUtils;
 import org.chromium.chrome.browser.tasks.ReturnToChromeUtil;
+import org.chromium.components.browser_ui.styles.ChromeColors;
 import org.chromium.components.browser_ui.widget.RoundedCornerImageView;
 
 /**
@@ -21,20 +24,41 @@ import org.chromium.components.browser_ui.widget.RoundedCornerImageView;
  */
 public class TabGridThumbnailView extends RoundedCornerImageView {
     private boolean mPagePreview;
+    private boolean mSquarePreview;
 
     public TabGridThumbnailView(Context context, AttributeSet attrs) {
         super(context, attrs);
     }
 
-    void usePagePreview() {
+    void usePagePreview(boolean square) {
         mPagePreview = true;
-        setRoundedCorners(0, 0, 0, 0);
+        mSquarePreview = square;
+        if (square) setRoundedCorners(0, 0, 0, 0);
+        setScaleType(ScaleType.MATRIX);
         setAdjustViewBounds(false);
         getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
     }
 
     boolean isPagePreview() {
         return mPagePreview;
+    }
+
+    // Keep the entire page width and the top edge of the document. Cached
+    // thumbnails can arrive before layout or have a different orientation.
+    void fitPageWidth() {
+        Drawable image = getDrawable();
+        int width = getWidth() - getPaddingLeft() - getPaddingRight();
+        if (!mPagePreview || image == null || width <= 0 || image.getIntrinsicWidth() <= 0) return;
+        float scale = (float) width / image.getIntrinsicWidth();
+        Matrix matrix = new Matrix();
+        matrix.setScale(scale, scale);
+        setImageMatrix(matrix);
+    }
+
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        fitPageWidth();
     }
 
     @Override
@@ -70,7 +94,15 @@ public class TabGridThumbnailView extends RoundedCornerImageView {
         ColorDrawable placeHolder =
                 new ColorDrawable(TabUiThemeProvider.getMiniThumbnailPlaceHolderColor(
                         getContext(), isIncognito, isSelected));
-        if (mPagePreview) setBackgroundColor(placeHolder.getColor());
+        if (mPagePreview) {
+            // A thumbnail left by the previous version can be shorter than the card.
+            int surface = ChromeColors.getPrimaryBackgroundColor(getContext(), isIncognito);
+            if (mSquarePreview) {
+                setBackgroundColor(surface);
+            } else {
+                setRoundedFillColor(surface);
+            }
+        }
         setImageDrawable(placeHolder);
     }
 

@@ -121,6 +121,12 @@ public class TabUiFeatureUtilities {
         return "default".equals(style) || "original".equals(style) || "classic".equals(style);
     }
 
+    /** Whether the phone switcher shows full-width pages instead of grid thumbnails. */
+    public static boolean usesPagePreviews() {
+        String style = tabSwitcherStyle();
+        return usesStackedCards(style) || "horizontal".equals(style);
+    }
+
     private static Boolean sTabManagementModuleSupportedForTesting;
     private static Boolean sGridTabSwitcherPolishEnabledForTesting;
 

@@ -49,15 +49,9 @@ class TabListContainerViewBinder {
             // RecyclerView#scrollToPosition(int) behaves incorrectly first time after cold start.
             int index = (Integer) model.get(INITIAL_SCROLL_INDEX);
             LinearLayoutManager manager = (LinearLayoutManager) view.getLayoutManager();
-            int offset = 0;
-            if (index > 0 && view.getItemDecorationCount() > 0) {
-                if (view.getItemDecorationAt(0) instanceof TabListCoordinator.PageStack) {
-                    offset = TabListCoordinator.PageStack.step(view);
-                } else if (view.getItemDecorationAt(0)
-                        instanceof TabListCoordinator.ClassicStyleSwitcher) {
-                    offset = TabListCoordinator.stackOverlap(view);
-                }
-            }
+            boolean stacked = view.getItemDecorationCount() > 0
+                    && view.getItemDecorationAt(0) instanceof TabListCoordinator.PageStack;
+            int offset = index > 0 && stacked ? TabListCoordinator.PageStack.step(view) : 0;
             manager.scrollToPositionWithOffset(index, offset);
         } else if (TOP_MARGIN == propertyKey) {
             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) view.getLayoutParams();

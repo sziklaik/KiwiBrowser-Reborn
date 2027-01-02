@@ -43,7 +43,7 @@
 
                 <TextView
                     android:id="@+id/title"
-                    android:text="@string/fre_welcome"
+                    android:text="@string/reborn_welcome"
                     style="@style/FreWelcomePageTitle" />
 
                 <!-- The FrameLayout here is to facilitate adding a proper content description for

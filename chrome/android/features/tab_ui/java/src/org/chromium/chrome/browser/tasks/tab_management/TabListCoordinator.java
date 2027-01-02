@@ -5,8 +5,6 @@
 package org.chromium.chrome.browser.tasks.tab_management;
 
 import android.content.Context;
-import android.content.res.Configuration;
-import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.util.Size;
@@ -102,8 +100,6 @@ public class TabListCoordinator
             ((ViewGroup.MarginLayoutParams) frame.getLayoutParams())
                     .setMargins(inset, inset, inset, inset);
         }
-        TabGridThumbnailView thumbnail = group.findViewById(R.id.tab_thumbnail);
-        thumbnail.usePagePreview();
         if (horizontal) group.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
     }
 
@@ -137,23 +133,6 @@ public class TabListCoordinator
             int page = state.getItemCount() > 1 ? height - step : height;
             view.getLayoutParams().height = page;
             if (position + 1 < state.getItemCount()) outRect.bottom = step - page;
-        }
-    }
-
-    static int stackOverlap(View view) {
-        Resources resources = view.getResources();
-        if (resources.getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT) {
-            return 0;
-        }
-        return Math.round(75 * resources.getDisplayMetrics().density);
-    }
-
-    static class ClassicStyleSwitcher extends RecyclerView.ItemDecoration {
-        @Override
-        public void getItemOffsets(
-                        Rect outRect, View view, RecyclerView parent, RecyclerView.State state) {
-            int space = stackOverlap(parent);
-            outRect.set(0, parent.getChildAdapterPosition(view) > 0 ? -space : 0, 0, 0);
         }
     }
 
@@ -201,7 +180,7 @@ public class TabListCoordinator
                 && TabSwitcherCoordinator.COMPONENT_NAME.equals(componentName);
         String style = overview ? TabUiFeatureUtilities.tabSwitcherStyle() : "";
         boolean horizontal = "horizontal".equals(style);
-        boolean pagePreview = horizontal || "default".equals(style) || "original".equals(style);
+        boolean pagePreview = horizontal || TabUiFeatureUtilities.usesStackedCards(style);
         RecyclerView.RecyclerListener recyclerListener = null;
         if (mMode == TabListMode.GRID || mMode == TabListMode.CAROUSEL) {
             mAdapter.registerType(UiType.SELECTABLE, parent -> {
@@ -215,7 +194,13 @@ public class TabListCoordinator
             mAdapter.registerType(UiType.CLOSABLE, parent -> {
                 ViewGroup group = (ViewGroup) LayoutInflater.from(context).inflate(
                         R.layout.closable_tab_grid_card_item, parentView, false);
-                if (pagePreview) preparePage(group, horizontal);
+                if (pagePreview) {
+                    // The group-capable vertical style keeps the grid theme.
+                    boolean square = !"classic".equals(style);
+                    if (square) preparePage(group, horizontal);
+                    TabGridThumbnailView thumbnail = group.findViewById(R.id.tab_thumbnail);
+                    thumbnail.usePagePreview(square);
+                }
                 if (mMode == TabListMode.CAROUSEL) {
                     group.getLayoutParams().width = context.getResources().getDimensionPixelSize(
                             R.dimen.tab_carousel_card_width);
@@ -333,8 +318,6 @@ public class TabListCoordinator
                 } else if (pagePreview) {
                     mRecyclerView.setSaveEnabled(false);
                     mRecyclerView.addItemDecoration(new PageStack());
-                } else if (overview && TabUiFeatureUtilities.usesStackedCards(style)) {
-                    mRecyclerView.addItemDecoration(new ClassicStyleSwitcher());
                 }
                 mMediator.registerOrientationListener(gridLayoutManager);
                 mMediator.updateSpanCount(gridLayoutManager,

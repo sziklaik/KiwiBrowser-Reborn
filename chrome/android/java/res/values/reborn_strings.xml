@@ -3,4 +3,5 @@
     <string name="reborn_remote_devtools">This build has no local DevTools window. Use Chrome remote debugging on a computer.</string>
     <string name="reborn_app_name" translatable="false">Kiwi Browser Reborn</string>
     <string name="reborn_about">About Kiwi Browser Reborn</string>
+    <string name="reborn_welcome">Welcome to Kiwi Browser Reborn</string>
 </resources>

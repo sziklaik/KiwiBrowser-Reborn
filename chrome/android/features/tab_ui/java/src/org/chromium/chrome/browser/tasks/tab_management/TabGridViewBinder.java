@@ -376,10 +376,11 @@ class TabGridViewBinder {
         Callback<Bitmap> callback = result -> {
             if (result != null) {
                 if (thumbnail.isPagePreview()) {
-                    // Preserve the top of the document when the viewport changes shape.
-                    thumbnail.setScaleType(ScaleType.FIT_START);
-                } else if (TabUiFeatureUtilities.isTabletGridTabSwitcherPolishEnabled(
-                                   view.getContext())
+                    thumbnail.setImageBitmap(result);
+                    thumbnail.fitPageWidth();
+                    return;
+                }
+                if (TabUiFeatureUtilities.isTabletGridTabSwitcherPolishEnabled(view.getContext())
                         && model.get(TabProperties.GRID_CARD_SIZE) != null) {
                     // Adjust bitmap to thumbnail.
                     Size destSize = TabUtils.deriveThumbnailSize(

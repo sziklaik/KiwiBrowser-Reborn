@@ -431,7 +431,13 @@ def check_page_corners(tree, name):
         raise AssertionError("Selected card indistinguishable from background")
     if any(max(abs(a - b) for a, b in zip(header, c)) > 8 for c in corners):
         raise AssertionError(f"{name} corners {corners} differ from header {header}")
-    print(f"Square {name} header {header}, corners {corners}", flush=True)
+    # The Extensions fixture has a light page down to the last row. A short
+    # grid thumbnail previously exposed a large block of the selection color.
+    lower = (left + 32, bottom - 80, right - 32, bottom - 32)
+    light = surface_fraction(raw, lower, False)
+    if light < 0.9:
+        raise AssertionError(f"Truncated {name} preview, lower strip {light:.1%} light")
+    print(f"Square {name} header {header}, corners {corners}, lower strip {light:.1%}", flush=True)
 
 
 def check_stack_actions(tree):
@@ -449,7 +455,7 @@ def check_stack_actions(tree):
 
 
 def verify_cards(tree, name):
-    if name in ("default", "original") and "version" not in tab_labels(tree):
+    if name in ("default", "original", "vertical") and "version" not in tab_labels(tree):
         raise AssertionError(f"First title clipped in the {name} stack")
     cards = [
         list(map(int, re.findall(r"\d+", node.get("bounds"))))
