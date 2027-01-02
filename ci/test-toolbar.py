@@ -437,7 +437,10 @@ def check_page_corners(tree, name):
     light = surface_fraction(raw, lower, False)
     if light < 0.9:
         raise AssertionError(f"Truncated {name} preview, lower strip {light:.1%} light")
-    print(f"Square {name} header {header}, corners {corners}, lower strip {light:.1%}", flush=True)
+    print(
+        f"Square {name} header {header}, corners {corners}, lower strip {light:.1%}",
+        flush=True,
+    )
 
 
 def check_stack_actions(tree):
@@ -455,7 +458,9 @@ def check_stack_actions(tree):
 
 
 def verify_cards(tree, name):
-    if name in ("default", "original", "vertical") and "version" not in tab_labels(tree):
+    if name in ("default", "original", "vertical") and "version" not in tab_labels(
+        tree
+    ):
         raise AssertionError(f"First title clipped in the {name} stack")
     cards = [
         list(map(int, re.findall(r"\d+", node.get("bounds"))))
