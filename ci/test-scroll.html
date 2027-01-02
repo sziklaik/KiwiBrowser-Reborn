@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiwi input test</title>
+<style>
+  body { margin: 0; }
+  main { width: 100vw; height: 100vh; overflow: auto; }
+  a {
+    display: block;
+    width: 250vw;
+    height: 300vh;
+    background: repeating-linear-gradient(#fff, #ddd 100px, #fff 200px);
+  }
+</style>
+<main><a href="#target">Navigation completed</a></main>
+<script>
+  const report = name => fetch('/seen.txt?' + name, {cache: 'no-store'});
+  const area = document.querySelector('main');
+  const link = document.querySelector('a');
+  const version = navigator.userAgent.match(/Chrome\/(\d+)/);
+  const chromium = navigator.userAgentData?.brands.find(x => x.brand === 'Chromium');
+  report('load-' + version?.[1] + '-' + chromium?.version);
+  link.addEventListener('click', event => {
+    event.preventDefault();
+    report('tap');
+  });
+  link.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    report('long');
+  });
+  area.addEventListener('scroll', () => {
+    if (area.scrollTop > 0) report('scroll-' + area.scrollLeft + '-' + area.scrollTop);
+  }, {passive: true});
+</script>
+</html>

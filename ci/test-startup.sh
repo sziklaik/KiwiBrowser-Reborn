@@ -348,7 +348,8 @@ document.addEventListener('touchstart', event => {
 }, {passive: false});
 </script>
 HTML
-    printf '%s\n' '<!doctype html><meta name="viewport" content="width=device-width"><h1>Navigation completed</h1>' > "$fixture/finished.html"
+    cp ci/test-scroll.html "$fixture/finished.html"
+    printf 'ok\n' > "$fixture/seen.txt"
   fi
   if [[ ${CHECK_SITE_MENU:-false} == true && ${CHECK_SETTINGS:-false} == true ]]; then
     # The observer reports a change to the shared DOM. No page script invokes
@@ -392,6 +393,9 @@ HTML
     grep -q '/menu_button"' "$out/navigation.xml"
     if grep -q 'id/sad_tab_title' "$out/navigation.xml"; then exit 1; fi
     echo "Navigation with two pressed pointers passed"
+    bash ci/check-scroll.sh
+    snapshot direct_scroll
+    check_app
   fi
   if [[ ${CHECK_SITE_MENU:-false} == true ]]; then
     test_settings site
