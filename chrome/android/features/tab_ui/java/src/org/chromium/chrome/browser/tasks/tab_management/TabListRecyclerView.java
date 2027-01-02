@@ -22,7 +22,6 @@ import android.util.Pair;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
-import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -230,7 +229,8 @@ class TabListRecyclerView
     private int mStackHeight;
     private int mStackCount;
     private @Nullable TabListCoordinator.PageStack mPageStack;
-    private @Nullable ScaleGestureDetector mStackScale;
+    private float mInitialSpan;
+    private float mInitialSpread;
     private boolean mPinching;
 
     boolean isVerticalStack() {
@@ -244,19 +244,13 @@ class TabListRecyclerView
     void setStackedPages(TabListCoordinator.PageStack stack) {
         mPageStack = stack;
         addItemDecoration(stack);
-        mStackScale = new ScaleGestureDetector(getContext(),
-                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                    @Override
-                    public boolean onScale(ScaleGestureDetector detector) {
-                        float factor = detector.getScaleFactor();
-                        if (factor > 0 && !isComputingLayout()
-                                && stack.setSpread(stack.getSpread() * factor)) {
-                            invalidateItemDecorations();
-                        }
-                        return true;
-                    }
-                });
-        mStackScale.setQuickScaleEnabled(false);
+        // Both pointers belong to the same stack, even on different cards.
+        setMotionEventSplittingEnabled(false);
+    }
+
+    private static float pointerDistance(MotionEvent event) {
+        return (float) Math.hypot(
+                event.getX(1) - event.getX(0), event.getY(1) - event.getY(0));
     }
 
     @Override
@@ -310,21 +304,35 @@ class TabListRecyclerView
             endPageAlignment();
             mPinching = false;
         }
-        if (mStackScale != null) {
+        if (mPageStack != null) {
             if (action == MotionEvent.ACTION_POINTER_DOWN && !mPinching && getChildCount() > 1) {
-                // A second finger changes the spacing, never the active tab. Cancel
-                // the gesture already sent to a card or its close button first.
+                // Avoid a tap or swipe-to-close after a change of spacing.
                 MotionEvent cancel = MotionEvent.obtain(event);
                 cancel.setAction(MotionEvent.ACTION_CANCEL);
                 super.dispatchTouchEvent(cancel);
                 cancel.recycle();
                 stopScroll();
+                getParent().requestDisallowInterceptTouchEvent(true);
                 mPinching = true;
             }
-            mStackScale.onTouchEvent(event);
             if (mPinching) {
+                // Anchor at contact, not at a device-specific minimum pinch span.
+                // Rebase when a third pointer leaves so the stack never jumps.
+                if (action == MotionEvent.ACTION_POINTER_UP) {
+                    mInitialSpan = 0;
+                } else if (event.getPointerCount() == 2) {
+                    float distance = pointerDistance(event);
+                    if (action == MotionEvent.ACTION_POINTER_DOWN || mInitialSpan == 0) {
+                        mInitialSpan = distance;
+                        mInitialSpread = mPageStack.getSpread();
+                    } else if (action == MotionEvent.ACTION_MOVE && !isComputingLayout()
+                            && mPageStack.setSpread(mInitialSpread * distance / mInitialSpan)) {
+                        invalidateItemDecorations();
+                    }
+                }
                 if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                     mPinching = false;
+                    getParent().requestDisallowInterceptTouchEvent(false);
                 }
                 return true;
             }

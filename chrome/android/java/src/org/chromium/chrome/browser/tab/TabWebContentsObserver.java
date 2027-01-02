@@ -19,7 +19,6 @@ import org.chromium.base.ObserverList.RewindableIterator;
 import org.chromium.base.metrics.RecordHistogram;
 import org.chromium.chrome.R;
 import org.chromium.chrome.browser.AppHooks;
-import org.chromium.chrome.browser.SwipeRefreshHandler;
 import org.chromium.chrome.browser.app.bluetooth.BluetoothNotificationService;
 import org.chromium.chrome.browser.app.usb.UsbNotificationService;
 import org.chromium.chrome.browser.bluetooth.BluetoothNotificationManager;
@@ -283,12 +282,6 @@ public class TabWebContentsObserver extends TabWebContentsUserData {
                 while (observers.hasNext()) {
                     observers.next().onUrlUpdated(mTab);
                 }
-            }
-
-            if (navigation.isInPrimaryMainFrame()) {
-                // Stop swipe-to-refresh animation.
-                SwipeRefreshHandler handler = SwipeRefreshHandler.get(mTab);
-                if (handler != null) handler.didStopRefreshing();
             }
         }
 

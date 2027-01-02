@@ -139,7 +139,7 @@ class NavigationHandler implements TouchEventObserver {
     @Override
     public boolean shouldInterceptTouchEvent(MotionEvent e) {
         // Forward gesture events only for native pages/start surface. Rendered pages receive events
-        // from SwipeRefreshHandler.
+        // from HistorySwipeHandler.
         if (!shouldProcessTouchEvents()) return false;
         return isActive();
     }

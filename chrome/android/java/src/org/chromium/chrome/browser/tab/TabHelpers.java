@@ -4,7 +4,7 @@
 
 package org.chromium.chrome.browser.tab;
 
-import org.chromium.chrome.browser.SwipeRefreshHandler;
+import org.chromium.chrome.browser.HistorySwipeHandler;
 import org.chromium.chrome.browser.autofill_assistant.AutofillAssistantTabHelper;
 import org.chromium.chrome.browser.complex_tasks.TaskTabHelper;
 import org.chromium.chrome.browser.contextualsearch.ContextualSearchTabHelper;
@@ -64,7 +64,7 @@ public final class TabHelpers {
         InfoBarContainer.from(tab);
 
         TabWebContentsObserver.from(tab);
-        SwipeRefreshHandler.from(tab);
+        HistorySwipeHandler.from(tab);
         TabFavicon.from(tab);
         TrustedCdn.from(tab);
         TabAssociatedApp.from(tab);

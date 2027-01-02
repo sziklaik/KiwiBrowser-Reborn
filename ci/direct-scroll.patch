@@ -1,0 +1,151 @@
+diff --git a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
+index 3ed77fc..7a3d536 100644
+--- a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
++++ b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
+@@ -228,11 +228,13 @@ InputHandlerProxy::InputHandlerProxy(cc::InputHandler& input_handler,
+
+   UpdateElasticOverscroll();
+   compositor_event_queue_ = std::make_unique<CompositorThreadEventQueue>();
++#if !BUILDFLAG(IS_ANDROID)
+   scroll_predictor_ =
+       (base::FeatureList::IsEnabled(blink::features::kResamplingScrollEvents) &&
+        client->AllowsScrollResampling())
+           ? std::make_unique<ScrollPredictor>()
+           : nullptr;
++#endif
+
+   if (base::FeatureList::IsEnabled(blink::features::kSkipTouchEventFilter) &&
+       GetFieldTrialParamValueByFeature(
+@@ -355,6 +357,16 @@ void InputHandlerProxy::HandleInputEventWithLatencyInfo(
+
+     // |synchronous_input_handler_| is WebView only. WebView has different
+     // mechanisms and we want to forward all events immediately.
++    // Drain in order on receipt. Respect the renderer's touch-action and
++    // preventDefault decisions before reaching this compositor queue.
++#if BUILDFLAG(IS_ANDROID)
++    if (gesture_event.SourceDevice() == WebGestureDevice::kTouchscreen) {
++      compositor_event_queue_->Queue(std::move(event_with_callback),
++                                     tick_clock_->NowTicks());
++      DispatchQueuedInputEvents();
++      return;
++    }
++#endif
+     if (is_from_blocking_touch || is_scroll_end_from_wheel ||
+         is_first_wheel_scroll_update || synchronous_input_handler_) {
+       compositor_event_queue_->Queue(std::move(event_with_callback),
+diff --git a/ui/events/gesture_detection/gesture_configuration_android.cc b/ui/events/gesture_detection/gesture_configuration_android.cc
+index 30d171f..6e1cabc 100644
+--- a/ui/events/gesture_detection/gesture_configuration_android.cc
++++ b/ui/events/gesture_detection/gesture_configuration_android.cc
+@@ -36,6 +36,7 @@ class GestureConfigurationAndroid : public GestureConfiguration {
+
+  private:
+   GestureConfigurationAndroid() : GestureConfiguration() {
++    set_scroll_debounce_interval_in_ms(0);
+     set_double_tap_enabled(true);
+     set_double_tap_timeout_in_ms(ViewConfiguration::GetDoubleTapTimeoutInMs());
+     // TODO(jdduke): Enable this on Android M after the implicit conflict with
+diff --git a/ui/events/gesture_detection/gesture_detector.cc b/ui/events/gesture_detection/gesture_detector.cc
+index 6c1d39b..8c99a7c 100644
+--- a/ui/events/gesture_detection/gesture_detector.cc
++++ b/ui/events/gesture_detection/gesture_detector.cc
+@@ -24,7 +24,11 @@ namespace {
+
+ // Minimum distance a scroll must have traveled from the last scroll/focal point
+ // to trigger an |OnScroll| callback.
+-const float kScrollEpsilon = .1f;
++#if BUILDFLAG(IS_ANDROID)
++constexpr float kScrollEpsilon = 0.f;
++#else
++constexpr float kScrollEpsilon = .1f;
++#endif
+
+ // Constants used by TimeoutGestureHandler.
+ enum TimeoutEvent {
+@@ -326,7 +330,15 @@ bool GestureDetector::OnTouchEvent(const MotionEvent& ev,
+         DCHECK(double_tap_listener_);
+         handled |= double_tap_listener_->OnDoubleTapEvent(ev);
+       } else if (all_pointers_within_slop_regions_) {
+-        if (!IsWithinTouchSlop(ev)) {
++        // Preserve the platform tap and double-tap parameters. A finger
++        // scroll starts at the first changed position, including fractions
++        // of a DIP. Pressure-only MOVE events must leave press timers alone.
++        bool moved = !IsWithinTouchSlop(ev);
++#if BUILDFLAG(IS_ANDROID)
++        if (ev.GetToolType(0) == MotionEvent::ToolType::FINGER)
++          moved = scroll_x != 0.f || scroll_y != 0.f;
++#endif
++        if (moved) {
+           handled = listener_->OnScroll(
+               *current_down_event_, ev,
+               (maximum_pointer_count_ > 1 && secondary_pointer_down_event_)
+diff --git a/ui/events/gesture_detection/gesture_provider.cc b/ui/events/gesture_detection/gesture_provider.cc
+index 0a88346..2954d36 100644
+--- a/ui/events/gesture_detection/gesture_provider.cc
++++ b/ui/events/gesture_detection/gesture_provider.cc
+@@ -12,6 +12,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/time/time.h"
+ #include "base/trace_event/trace_event.h"
++#include "build/build_config.h"
+ #include "ui/events/event_constants.h"
+ #include "ui/events/gesture_detection/gesture_configuration.h"
+ #include "ui/events/gesture_detection/gesture_event_data.h"
+@@ -26,6 +27,14 @@
+ namespace ui {
+ namespace {
+
++bool DirectFingerScroll(const MotionEvent& event) {
++#if BUILDFLAG(IS_ANDROID)
++  return event.GetToolType(0) == MotionEvent::ToolType::FINGER;
++#else
++  return false;
++#endif
++}
++
+ // Double-tap drag zoom sensitivity (speed).
+ const float kDoubleTapDragZoomSpeed = 0.005f;
+
+@@ -127,7 +136,8 @@ class GestureProvider::GestureListenerImpl : public ScaleGestureListener,
+
+   void OnTouchEvent(const MotionEvent& event) {
+     const bool in_scale_gesture = IsScaleGestureDetectionInProgress();
+-    snap_scroll_controller_.SetSnapScrollMode(event, in_scale_gesture);
++    if (!DirectFingerScroll(event))
++      snap_scroll_controller_.SetSnapScrollMode(event, in_scale_gesture);
+     if (in_scale_gesture)
+       SetIgnoreSingleTap(true);
+
+@@ -382,7 +392,9 @@ class GestureProvider::GestureListenerImpl : public ScaleGestureListener,
+                 float raw_distance_y) override {
+     float distance_x = raw_distance_x;
+     float distance_y = raw_distance_y;
+-    if (!scroll_event_sent_ && e2.GetPointerCount() < 3) {
++    // Keep the entire first displacement, including the off-axis component.
++    const bool direct = DirectFingerScroll(e2);
++    if (!direct && !scroll_event_sent_ && e2.GetPointerCount() < 3) {
+       // Remove the touch slop region from the first scroll event to avoid a
+       // jump. Touch slop isn't used for scroll gestures with greater than 2
+       // pointers down, in those cases we don't subtract the slop.
+@@ -392,8 +404,9 @@ class GestureProvider::GestureListenerImpl : public ScaleGestureListener,
+       distance_y = delta.y();
+     }
+
+-    snap_scroll_controller_.UpdateSnapScrollMode(distance_x, distance_y);
+-    if (snap_scroll_controller_.IsSnappingScrolls()) {
++    if (!direct)
++      snap_scroll_controller_.UpdateSnapScrollMode(distance_x, distance_y);
++    if (!direct && snap_scroll_controller_.IsSnappingScrolls()) {
+       if (snap_scroll_controller_.IsSnapHorizontal())
+         distance_y = 0;
+       else
+@@ -448,7 +461,8 @@ class GestureProvider::GestureListenerImpl : public ScaleGestureListener,
+                const MotionEvent& e2,
+                float velocity_x,
+                float velocity_y) override {
+-    if (snap_scroll_controller_.IsSnappingScrolls()) {
++    if (!DirectFingerScroll(e2) &&
++        snap_scroll_controller_.IsSnappingScrolls()) {
+       if (snap_scroll_controller_.IsSnapHorizontal()) {
+         velocity_y = 0;
+       } else {

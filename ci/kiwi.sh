@@ -77,6 +77,7 @@ overlay() {
     git -C "$src" apply "$repo/ci/android-extension-runtime.patch"
     git -C "$src" apply "$repo/ci/android-startup.patch"
     git -C "$src" apply "$repo/ci/android-touch-cancel.patch"
+    git -C "$src" apply "$repo/ci/direct-scroll.patch"
     git -C "$src" apply "$repo/ci/android-toolbar.patch"
     git -C "$src" apply "$repo/ci/android-parity.patch"
     git -C "$src" apply "$repo/ci/android-webstore.patch"

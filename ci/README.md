@@ -132,3 +132,15 @@ tile, opens it, checks a custom action and a canonical AMP navigation,
 then checks that both the desktop strip and the selected action survive
 a restart. The Android emulator is
 offline throughout these UI checks. They do not install store extensions.
+
+### Page gestures
+
+The browser accepts horizontal history gestures at the viewport edges.
+Vertical overscroll cannot reload the document. Manual reload, page scripts
+and CSS overscroll behavior still work independently.
+
+The Android gesture detector forwards changed finger coordinates without
+deducting a drag threshold or locking an axis. The compositor drains the touch
+gesture queue on receipt, without scroll prediction. Keep the renderer's
+touch-action, preventDefault and cancellation handling intact. Test a stationary
+tap, long press, short drag, diagonal drag and two-pointer navigation separately.
