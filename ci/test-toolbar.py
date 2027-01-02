@@ -750,6 +750,9 @@ def main():
     browser = back("popup-closed")
     verify_shortcut(browser, "Extensions")
     check_extension_button(browser)
+    restored = restart_browser("dark-shortcut")
+    verify_shortcut(restored, "Extensions")
+    check_surface(restored, "toolbar", True, 0.12)
     print(
         "Toolbar, shortcut, reflow, light/dark, URL focus, privacy and tab menu passed"
     )
