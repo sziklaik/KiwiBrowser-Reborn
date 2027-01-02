@@ -22,6 +22,11 @@ signatures. v1 covers Android 6 (API 23), v2 starts at Android 7 and v3 at
 Android 9. The test key is public and the engine is obsolete. Use the
 build only to test the interface, without accounts or sensitive data.
 
+The launcher label is **Kiwi Browser Reborn**. The regular, round and themed
+icons use the hatchling design. Upgrading from build 103 keeps the package
+name and signing certificate. The settings and toolbar test also checks the
+existing browser profile after an in-place update when given a previous run.
+
 After download, unzip the artifact and run `sha256sum -c *.sha256` in it.
 GitHub Actions retains the artifact for seven days. The build reserves time
 to save up to 4 GB of compiler cache. If the time budget expires, rerun the
