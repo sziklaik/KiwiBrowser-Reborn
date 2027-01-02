@@ -815,6 +815,10 @@ def main():
     restored = restart_browser("dark-shortcut")
     verify_shortcut(restored, "Extensions")
     check_surface(restored, "toolbar", True, 0.12)
+    settings = open_settings(restored, "identity-settings")
+    about = "About Kiwi Browser Reborn"
+    bounds(scroll_to(settings, about, "identity-scroll"), about)
+    print("Reborn name in Settings verified", flush=True)
     print(
         "Toolbar, shortcut, reflow, light/dark, URL focus, privacy and tab menu passed"
     )
