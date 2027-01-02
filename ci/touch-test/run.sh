@@ -18,5 +18,5 @@ keytool -genkeypair -keystore driver.jks -alias driver -keyalg RSA -keysize 2048
     -dname "CN=Local Emulator Driver" -storepass android -keypass android -validity 1
 "$tools/apksigner" sign --ks driver.jks --ks-pass pass:android --out driver.apk aligned.apk
 adb install --no-streaming driver.apk
-timeout 35 adb shell am instrument -w test.kiwi.touch/.TwoFingerNavigation | tee driver-result.txt
+timeout 35 adb shell am instrument -w -e gesture "${1:-navigation}" test.kiwi.touch/.TwoFingerNavigation | tee driver-result.txt
 grep -q 'INSTRUMENTATION_CODE: -1' driver-result.txt
