@@ -396,9 +396,61 @@ def tab_labels(tree):
     ).lower()
 
 
+def check_page_corners(tree, name):
+    cards = [
+        node
+        for node in find(tree, "tab_list_view").iter("node")
+        if node.get("resource-id", "").endswith("/card_view")
+        and node.get("selected") == "true"
+    ]
+    if len(cards) != 1:
+        raise AssertionError(f"Expected a single selected {name} card")
+    left, top, right, bottom = bounds(cards[0], "card_view")
+    _, start, _, end = bounds(tree, "tab_list_view")
+    if name == "horizontal" and bottom - top < 0.9 * (end - start):
+        raise AssertionError("Horizontal preview does not use the available height")
+
+    # Measure inside the header, above the title, close icon and favicon.
+    # A rounded card exposes the overview surface at both sample points.
+    raw = adb("exec-out", "screencap")
+    width, height, fmt = struct.unpack_from("<III", raw)
+    offset = len(raw) - width * height * 4
+    if fmt not in (1, 2) or offset not in (12, 16):
+        raise ValueError(f"Unexpected screencap format {fmt}")
+
+    def color(x):
+        if not (0 <= x < width and 0 <= top + 2 < height):
+            raise AssertionError("Card outside screenshot")
+        i = offset + 4 * (width * (top + 2) + x)
+        return tuple(raw[i : i + 3])
+
+    header = color((left + right) // 2)
+    corners = [color(left + 2), color(right - 3)]
+    background = color(left - 2)
+    if max(abs(a - b) for a, b in zip(header, background)) < 20:
+        raise AssertionError("Selected card indistinguishable from background")
+    if any(max(abs(a - b) for a, b in zip(header, c)) > 8 for c in corners):
+        raise AssertionError(f"{name} corners {corners} differ from header {header}")
+    print(f"Square {name} header {header}, corners {corners}", flush=True)
+
+
+def check_stack_actions(tree):
+    menu = tap(tree, "menu_button", "stack-menu")
+    bounds(menu, "Clear data")
+    stack = back("stack-dismiss")
+    # Tap a title exposed by the overlap, then switch back to the second tab.
+    for title, expected in (("About Version", "version"), ("Extensions", "extensions")):
+        page = tap(stack, title, "stack-select-" + expected, 4)
+        url = find(page, "url_bar")
+        if url is None or expected not in url.get("text", "").lower():
+            raise AssertionError(f"Could not select the {expected} page in the stack")
+        stack = tap(page, "tab_switcher_button", "stack-return-" + expected, 4)
+    print("Stack menu and both exposed titles passed", flush=True)
+
+
 def verify_cards(tree, name):
-    # The first title can be outside the viewport when the selected tab
-    # is last. Use both visible card rectangles, including a clipped card.
+    if name in ("default", "original") and "version" not in tab_labels(tree):
+        raise AssertionError(f"First title clipped in the {name} stack")
     cards = [
         list(map(int, re.findall(r"\d+", node.get("bounds"))))
         for node in find(tree, "tab_list_view").iter("node")
@@ -457,6 +509,8 @@ def check_tab_styles():
         if name != "default":
             page = switch_layout(page, title, name)
         overview = tap(page, "tab_switcher_button", "overview-" + name, 5)
+        if name in ("default", "original", "horizontal"):
+            check_page_corners(overview, name)
         if name == "horizontal":
             # Preserve the first failure, and collect subsequent pages too. This
             # distinguishes an incorrect opening position from a failed swipe.
@@ -490,6 +544,8 @@ def check_tab_styles():
                 bounds(overview, "end_button")
             else:
                 verify_cards(overview, name)
+                if name == "default":
+                    check_stack_actions(overview)
         page = back(name + "-closed")
         bounds(page, "url_bar")
         if find(page, "url_bar").get("text", "").rstrip("/") != "chrome://extensions":
